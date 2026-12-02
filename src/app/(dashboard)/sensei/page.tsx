@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Users,
   Award,
@@ -18,6 +19,9 @@ import {
   Send,
   Radio,
   Filter,
+  Inbox,
+  Layers,
+  ArrowRight,
 } from 'lucide-react';
 import { CompetitionCategory } from '@/types';
 import {
@@ -31,8 +35,16 @@ import {
 import { StudentDrilldownDrawer } from '@/components/sensei/StudentDrilldownDrawer';
 import { CalligraphyLightboxModal } from '@/components/sensei/CalligraphyLightboxModal';
 import { HanshiPreview } from '@/components/sensei/HanshiPreview';
+import { PackageWorkbench } from '@/components/sensei/kelola-paket/PackageWorkbench';
 
-export default function SenseiMissionControlPage() {
+function SenseiWorkspaceInner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const activeView = (() => {
+    const t = searchParams.get('tab');
+    if (t === 'inbox' || t === 'siswa' || t === 'paket') return t;
+    return 'ringkasan';
+  })();
   // ---------------------------------------------------------------------------
   // 1. DATA STATE & REAL-TIME EMULATION
   // ---------------------------------------------------------------------------
@@ -219,7 +231,7 @@ export default function SenseiMissionControlPage() {
   const pendingCount = pendingReviews.filter((r) => r.status === 'pending').length;
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="space-y-4 pb-12">
       {/* Toast Notification Alert */}
       {feedbackSentToast && (
         <div className="fixed top-4 right-4 z-50 bg-sumi text-white px-4 py-2.5 rounded-2xl shadow-xl border border-sumi-border flex items-center gap-2.5 text-xs animate-fade-in">
@@ -229,113 +241,266 @@ export default function SenseiMissionControlPage() {
       )}
 
       {/* ========================================================================= */}
-      {/* 1. CLEAN GREETING HEADER                                                  */}
+      {/* 1. CONTEXTUAL GREETING & VIEW HEADER (Hidden on 'paket' — workbench has its own compact header) */}
       {/* ========================================================================= */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-extrabold text-sumi tracking-tight">
-            Selamat datang, Nurul Hidayati Sensei
-          </h1>
-          <p className="text-xs sm:text-sm text-sumi-charcoal mt-0.5">
-            Pantau progres kontingen 6 cabang lomba dan verifikasi karya siswa secara terstruktur.
-          </p>
+      {activeView !== 'paket' && (
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-sumi tracking-tight bg-legible-text">
+              {activeView === 'ringkasan' && 'Selamat datang, Nurul Hidayati Sensei'}
+              {activeView === 'inbox' && 'Inbox Penilaian & Aktivitas Siswa'}
+              {activeView === 'siswa' && 'Matriks Progres Kontingen Siswa'}
+            </h1>
+            <p className="text-xs sm:text-sm text-sumi-charcoal mt-0.5 bg-legible-text">
+              {activeView === 'ringkasan' &&
+                'Ringkasan performa 6 cabang lomba, karya menunggu verifikasi, dan siswa prioritas hari ini.'}
+              {activeView === 'inbox' &&
+                'Dengarkan rekaman Rodoku/Seiyu, periksa karya Shodou, dan kirim catatan pembinaan langsung.'}
+              {activeView === 'siswa' &&
+                'Cari, saring berdasarkan cabang lomba, lalu klik baris siswa untuk membuka detail perkembangan.'}
+            </p>
+          </div>
+          <div className="inline-flex items-center gap-2 self-start sm:self-auto px-3 py-1.5 rounded-full bg-white/90 border border-sumi-border/80 text-[11px] font-semibold text-sumi-charcoal shadow-2xs">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span>Supabase Realtime Aktif</span>
+          </div>
         </div>
-        <div className="inline-flex items-center gap-2 self-start sm:self-auto px-3 py-1.5 rounded-full bg-white border border-sumi-border/80 text-[11px] font-semibold text-sumi-charcoal shadow-2xs">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span>Supabase Realtime Aktif</span>
-        </div>
-      </div>
+      )}
 
       {/* ========================================================================= */}
-      {/* 2. TOP BENTO ROW: 2x2 KPI GRID (COL 5) + SENSEI INBOX & FEED (COL 7)      */}
+      {/* VIEW 1: RINGKASAN (CLEAN OVERVIEW — 4 KPI + QUICK ACTION CARDS)           */}
       {/* ========================================================================= */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* SISI KIRI: 2x2 BENTO KPI CONTAINER (Col 5/12) */}
-        <div className="lg:col-span-5 bg-white rounded-3xl border border-sumi-border/80 shadow-2xs p-4 sm:p-5 grid grid-cols-2 gap-3.5">
-          {/* KPI 1 (Featured Crimson Card): Rerata Skor Tim */}
-          <div className="rounded-2xl bg-crimson text-white p-4 flex flex-col justify-between shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-white/90">Rerata Skor Tim</span>
-              <span className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center">
-                <Award className="w-4 h-4 text-white" />
-              </span>
-            </div>
-            <div className="mt-4">
-              <div className="text-2xl sm:text-3xl font-black tracking-tight">
-                {avgTeamScore} <span className="text-xs font-bold text-white/80">Pts</span>
+      {activeView === 'ringkasan' && (
+        <div className="space-y-5">
+          {/* 4-Column Horizontal KPI Row */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+            {/* KPI 1 (Featured Crimson Card): Rerata Skor Tim */}
+            <div className="rounded-3xl bg-crimson text-white p-5 flex flex-col justify-between shadow-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-white/90">Rerata Skor Tim</span>
+                <span className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center">
+                  <Award className="w-4 h-4 text-white" />
+                </span>
               </div>
-              <span className="inline-block mt-1.5 px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-semibold">
-                Kanji • CC • Kikikakitori
-              </span>
+              <div className="mt-4">
+                <div className="text-2xl sm:text-3xl font-black tracking-tight">
+                  {avgTeamScore} <span className="text-xs font-bold text-white/80">Pts</span>
+                </div>
+                <span className="inline-block mt-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-semibold">
+                  Kanji • CC • Kikikakitori
+                </span>
+              </div>
             </div>
+
+            {/* KPI 2: Siswa Aktif Binaan */}
+            <button
+              type="button"
+              onClick={() => router.push('/sensei?tab=siswa')}
+              className="rounded-3xl bg-white border border-sumi-border/80 hover:border-crimson/40 p-5 flex flex-col justify-between text-left transition-all shadow-2xs"
+            >
+              <div className="flex items-center justify-between w-full">
+                <span className="text-xs font-semibold text-sumi-charcoal">Siswa Binaan</span>
+                <span className="w-8 h-8 rounded-full bg-[#FAF7F2] border border-sumi-border/70 flex items-center justify-center text-sumi-charcoal">
+                  <Users className="w-4 h-4" />
+                </span>
+              </div>
+              <div className="mt-4">
+                <div className="text-2xl sm:text-3xl font-black text-sumi tracking-tight">
+                  {totalStudents} <span className="text-xs font-bold text-sumi-charcoal">Siswa</span>
+                </div>
+                <span className="inline-block mt-1.5 px-2.5 py-0.5 rounded-full bg-[#FAF7F2] border border-sumi-border/60 text-[10px] font-semibold text-sumi-charcoal">
+                  2 N5 • 4 N4
+                </span>
+              </div>
+            </button>
+
+            {/* KPI 3: Sesi Mandiri */}
+            <button
+              type="button"
+              onClick={() => router.push('/sensei?tab=inbox')}
+              className="rounded-3xl bg-white border border-sumi-border/80 hover:border-crimson/40 p-5 flex flex-col justify-between text-left transition-all shadow-2xs"
+            >
+              <div className="flex items-center justify-between w-full">
+                <span className="text-xs font-semibold text-sumi-charcoal">Sesi Mandiri</span>
+                <span className="w-8 h-8 rounded-full bg-emerald-50 border border-emerald-200/70 flex items-center justify-center text-emerald-700">
+                  <Clock className="w-4 h-4" />
+                </span>
+              </div>
+              <div className="mt-4">
+                <div className="text-2xl sm:text-3xl font-black text-sumi tracking-tight">
+                  11 <span className="text-xs font-bold text-sumi-charcoal">Sesi</span>
+                </div>
+                <span className="inline-block mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
+                  Pekan ini
+                </span>
+              </div>
+            </button>
+
+            {/* KPI 4: Perlu Intervensi */}
+            <button
+              type="button"
+              onClick={() => {
+                setAttentionFilterActive(true);
+                router.push('/sensei?tab=siswa');
+              }}
+              className="rounded-3xl bg-white border border-sumi-border/80 hover:border-crimson p-5 flex flex-col justify-between text-left transition-all shadow-2xs"
+            >
+              <div className="flex items-center justify-between w-full">
+                <span className="text-xs font-semibold text-crimson">Perlu Intervensi</span>
+                <span className="w-8 h-8 rounded-full bg-rose-50 text-crimson flex items-center justify-center">
+                  <AlertTriangle className="w-4 h-4" />
+                </span>
+              </div>
+              <div className="mt-4">
+                <div className="text-2xl sm:text-3xl font-black text-crimson tracking-tight">
+                  {attentionCount} <span className="text-xs font-bold">Siswa</span>
+                </div>
+                <span className="inline-block mt-1.5 px-2.5 py-0.5 rounded-full bg-rose-50 text-crimson text-[10px] font-semibold">
+                  Skor &lt; 70 / Pending →
+                </span>
+              </div>
+            </button>
           </div>
 
-          {/* KPI 2: Siswa Aktif Binaan */}
-          <div className="rounded-2xl bg-[#FAF7F2] border border-sumi-border/60 p-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-sumi-charcoal">Siswa Binaan</span>
-              <span className="w-8 h-8 rounded-full bg-white border border-sumi-border/70 flex items-center justify-center text-sumi-charcoal">
-                <Users className="w-4 h-4" />
-              </span>
-            </div>
-            <div className="mt-4">
-              <div className="text-2xl sm:text-3xl font-black text-sumi tracking-tight">
-                {totalStudents} <span className="text-xs font-bold text-sumi-charcoal">Siswa</span>
+          {/* 2-Column Clean Actionable Summary */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Left 6 cols: Karya Menunggu Dinilai */}
+            <div className="lg:col-span-6 bg-white rounded-3xl border border-sumi-border/80 p-5 sm:p-6 flex flex-col justify-between space-y-4 shadow-2xs">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Inbox className="w-4 h-4 text-crimson" />
+                    <h2 className="text-sm sm:text-base font-extrabold text-sumi">
+                      Karya Menunggu Penilaian ({pendingCount})
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => router.push('/sensei?tab=inbox')}
+                    className="text-xs font-bold text-crimson hover:underline inline-flex items-center gap-1"
+                  >
+                    <span>Buka Inbox</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {pendingCount === 0 ? (
+                  <div className="p-5 rounded-2xl bg-washi border border-sumi-border text-center text-xs text-sumi-charcoal">
+                    Semua karya siswa sudah selesai diverifikasi.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {pendingReviews
+                      .filter((r) => r.status === 'pending')
+                      .slice(0, 3)
+                      .map((item) => (
+                        <div
+                          key={item.id}
+                          className="p-3.5 rounded-2xl bg-[#FAF7F2] border border-sumi-border/70 flex items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="w-9 h-9 rounded-full bg-crimson text-white text-xs font-black flex items-center justify-center shrink-0">
+                              {item.studentAvatar}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-xs font-extrabold text-sumi truncate">
+                                {item.studentName}
+                              </p>
+                              <p className="text-[11px] text-sumi-charcoal truncate">
+                                {item.categoryLabel} • {item.title}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => router.push('/sensei?tab=inbox')}
+                            className="px-3 py-1.5 rounded-xl bg-crimson hover:bg-crimson-dark text-white text-[11px] font-bold shrink-0"
+                          >
+                            Nilai
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                )}
               </div>
-              <span className="inline-block mt-1.5 px-2 py-0.5 rounded-full bg-white border border-sumi-border/60 text-[10px] font-semibold text-sumi-charcoal">
-                2 N5 • 4 N4
-              </span>
+
+              <button
+                type="button"
+                onClick={() => router.push('/sensei?tab=paket')}
+                className="w-full py-2.5 px-4 rounded-2xl bg-washi hover:bg-sumi-light border border-sumi-border text-xs font-bold text-sumi flex items-center justify-between transition-colors"
+              >
+                <span className="flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-crimson" />
+                  <span>Kelola Paket & Bank Soal 6 Cabang</span>
+                </span>
+                <ChevronRight className="w-4 h-4 text-sumi-muted" />
+              </button>
+            </div>
+
+            {/* Right 6 cols: Siswa Prioritas Bimbingan */}
+            <div className="lg:col-span-6 bg-white rounded-3xl border border-sumi-border/80 p-5 sm:p-6 flex flex-col justify-between space-y-4 shadow-2xs">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Users className="w-4 h-4 text-crimson" />
+                    <h2 className="text-sm sm:text-base font-extrabold text-sumi">
+                      Siswa Prioritas Bimbingan
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAttentionFilterActive(false);
+                      router.push('/sensei?tab=siswa');
+                    }}
+                    className="text-xs font-bold text-crimson hover:underline inline-flex items-center gap-1"
+                  >
+                    <span>Lihat Semua ({totalStudents})</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="space-y-2.5">
+                  {studentsData
+                    .filter((s) => s.needsAttention)
+                    .slice(0, 3)
+                    .map((student) => (
+                      <div
+                        key={student.id}
+                        onClick={() => handleOpenDrawer(student)}
+                        className="p-3.5 rounded-2xl bg-[#FAF7F2] hover:bg-crimson-subtle/40 border border-sumi-border/70 flex items-center justify-between gap-3 cursor-pointer transition-colors"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="w-9 h-9 rounded-full bg-crimson text-white text-xs font-black flex items-center justify-center shrink-0">
+                            {student.avatar}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-sumi truncate">
+                              {student.name}
+                            </p>
+                            <p className="text-[11px] text-sumi-charcoal truncate">
+                              {student.focusCategoryName} • {student.metricStatusText}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-crimson shrink-0">
+                          <span>Detail</span>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </div>
             </div>
           </div>
-
-          {/* KPI 3: Sesi Mandiri */}
-          <div className="rounded-2xl bg-[#FAF7F2] border border-sumi-border/60 p-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-sumi-charcoal">Sesi Mandiri</span>
-              <span className="w-8 h-8 rounded-full bg-white border border-sumi-border/70 flex items-center justify-center text-emerald-700">
-                <Clock className="w-4 h-4" />
-              </span>
-            </div>
-            <div className="mt-4">
-              <div className="text-2xl sm:text-3xl font-black text-sumi tracking-tight">
-                11 <span className="text-xs font-bold text-sumi-charcoal">Sesi</span>
-              </div>
-              <span className="inline-block mt-1.5 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
-                Pekan ini
-              </span>
-            </div>
-          </div>
-
-          {/* KPI 4 (Quick Filter): Perlu Intervensi */}
-          <button
-            type="button"
-            onClick={() => setAttentionFilterActive(!attentionFilterActive)}
-            className={`rounded-2xl p-4 flex flex-col justify-between text-left transition-all border ${
-              attentionFilterActive
-                ? 'bg-rose-50 border-crimson ring-2 ring-crimson/25'
-                : 'bg-[#FAF7F2] border-sumi-border/60 hover:border-crimson/40'
-            }`}
-            title="Klik untuk menyaring siswa yang butuh intervensi khusus"
-          >
-            <div className="flex items-center justify-between w-full">
-              <span className="text-xs font-semibold text-crimson">Perlu Intervensi</span>
-              <span className="w-8 h-8 rounded-full bg-rose-100 text-crimson flex items-center justify-center">
-                <AlertTriangle className="w-4 h-4" />
-              </span>
-            </div>
-            <div className="mt-4">
-              <div className="text-2xl sm:text-3xl font-black text-crimson tracking-tight">
-                {attentionCount} <span className="text-xs font-bold">Siswa</span>
-              </div>
-              <span className="inline-block mt-1.5 px-2 py-0.5 rounded-full bg-rose-100/80 text-crimson text-[10px] font-semibold">
-                {attentionFilterActive ? 'Filter Aktif' : 'Skor < 70 / Pending'}
-              </span>
-            </div>
-          </button>
         </div>
+      )}
 
-        {/* SISI KANAN: SENSEI INBOX & LIVE FEED (Col 7/12) */}
-        <div className="lg:col-span-7 bg-white rounded-3xl border border-sumi-border/80 shadow-2xs p-5 sm:p-6 flex flex-col justify-between space-y-4">
+      {/* ========================================================================= */}
+      {/* VIEW 2: INBOX PENILAIAN & LIVE FEED (FULL FOCUS)                          */}
+      {/* ========================================================================= */}
+      {activeView === 'inbox' && (
+        <div className="bg-white rounded-3xl border border-sumi-border/80 shadow-2xs p-5 sm:p-6 flex flex-col justify-between space-y-4">
           {/* Header with Clean Pill Switcher */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -623,11 +788,12 @@ export default function SenseiMissionControlPage() {
             </div>
           )}
         </div>
-      </div>
+      )}
 
       {/* ========================================================================= */}
-      {/* 3. FULL-WIDTH CLEAN MATRIKS PROGRES SISWA (FINEXY-STYLE TABLE)            */}
+      {/* VIEW 3: FULL-WIDTH CLEAN MATRIKS PROGRES SISWA                            */}
       {/* ========================================================================= */}
+      {activeView === 'siswa' && (
       <div className="bg-white rounded-3xl border border-sumi-border/80 shadow-2xs p-5 sm:p-6 space-y-4">
         {/* Single Clean Toolbar */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -816,6 +982,12 @@ export default function SenseiMissionControlPage() {
           </table>
         </div>
       </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* VIEW 4: KELOLA PAKET & BANK SOAL (UNIFIED WORKBENCH)                      */}
+      {/* ========================================================================= */}
+      {activeView === 'paket' && <PackageWorkbench />}
 
       {/* ========================================================================= */}
       {/* 4. SLIDE-OVER DRAWER & LIGHTBOX MODAL                                     */}
@@ -845,5 +1017,13 @@ export default function SenseiMissionControlPage() {
         isVerified={pendingReviews.find((r) => r.id === 'rev-2')?.status === 'verified'}
       />
     </div>
+  );
+}
+
+export default function SenseiMissionControlPage() {
+  return (
+    <Suspense fallback={null}>
+      <SenseiWorkspaceInner />
+    </Suspense>
   );
 }

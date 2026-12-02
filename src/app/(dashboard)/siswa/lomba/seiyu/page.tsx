@@ -411,24 +411,34 @@ export default function SeiyuLombaPage() {
             </span>
           </nav>
 
-          {/* Compact Dropdown Selector Naskah Anime */}
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-bold text-sumi-charcoal">Naskah:</span>
-            <select
-              value={selectedSceneId}
-              onChange={(e) => handleSelectScene(e.target.value)}
-              aria-label="Pilih Naskah Anime Seiyu"
-              className="px-3.5 py-1.5 rounded-xl bg-white/75 hover:bg-white/95 border border-white/80 text-xs font-bold text-sumi focus:outline-none focus:border-crimson cursor-pointer shadow-2xs"
+          {/* Right Controls: Mimic Party Entry + Dropdown Selector Naskah Anime */}
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <Link
+              href="/siswa/lomba/seiyu/mimic"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-crimson hover:bg-crimson-dark text-white text-xs font-extrabold shadow-sm transition-colors active:scale-[0.98]"
             >
-              {SEIYU_SCENES.map((scene) => {
-                const shortName = scene.title.match(/『(.*?)』/)?.[1] || scene.title;
-                return (
-                  <option key={scene.id} value={scene.id}>
-                    『{shortName}』 ({scene.genre})
-                  </option>
-                );
-              })}
-            </select>
+              <Film className="w-3.5 h-3.5" />
+              <span>Mimic Party</span>
+            </Link>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-bold text-sumi-charcoal">Naskah:</span>
+              <select
+                value={selectedSceneId}
+                onChange={(e) => handleSelectScene(e.target.value)}
+                aria-label="Pilih Naskah Anime Seiyu"
+                className="px-3.5 py-1.5 rounded-xl bg-white/75 hover:bg-white/95 border border-white/80 text-xs font-bold text-sumi focus:outline-none focus:border-crimson cursor-pointer shadow-2xs"
+              >
+                {SEIYU_SCENES.map((scene) => {
+                  const shortName = scene.title.match(/『(.*?)』/)?.[1] || scene.title;
+                  return (
+                    <option key={scene.id} value={scene.id}>
+                      『{shortName}』 ({scene.genre})
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
           </div>
         </div>
 

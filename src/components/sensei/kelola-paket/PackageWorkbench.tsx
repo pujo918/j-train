@@ -205,13 +205,13 @@ export function PackageWorkbench() {
       )}
 
       {/* TOP HEADER & ACTION */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div>
-          <h1 className="text-xl sm:text-2xl font-black text-sumi tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-extrabold text-sumi tracking-tight bg-legible-text">
             Kelola Paket & Bank Soal
           </h1>
-          <p className="text-xs text-sumi-charcoal">
-            Adaptive Curriculum Studio & Real-time Question Bank Management
+          <p className="text-xs sm:text-sm text-sumi-charcoal bg-legible-text">
+            Tambah, ubah, atau impor soal untuk seluruh 6 cabang kompetisi bahasa Jepang.
           </p>
         </div>
 
@@ -220,7 +220,7 @@ export function PackageWorkbench() {
             setEditingSet(null);
             setIsAddSetModalOpen(true);
           }}
-          className="px-4 py-2 bg-crimson hover:bg-crimson-dark text-white rounded-xl text-xs font-black shadow-sm flex items-center gap-1.5 transition-all"
+          className="px-4 py-2 bg-crimson hover:bg-crimson-dark text-white rounded-xl text-xs font-black shadow-sm flex items-center gap-1.5 self-start sm:self-auto transition-all"
         >
           <PlusCircle className="w-4 h-4" />
           <span>Buat Paket Baru</span>

@@ -19,7 +19,7 @@ export default function LombaLayout({ children }: { children: React.ReactNode })
 
   const meta = activeCategory ? CATEGORIES_META[activeCategory] : null;
 
-  const hasCustomHeader = currentCategorySlug === 'shodou' || currentCategorySlug === 'kanji' || currentCategorySlug === 'kikikakitori' || currentCategorySlug === 'seiyu' || currentCategorySlug === 'rodoku' || currentCategorySlug === 'cerdas-cermat';
+  const hasCustomHeader = currentCategorySlug === 'shodou' || currentCategorySlug === 'kanji' || currentCategorySlug === 'kikikakitori' || currentCategorySlug === 'seiyu' || currentCategorySlug === 'rodoku' || currentCategorySlug === 'cerdas-cermat' || currentCategorySlug === 'mimic';
 
   return (
     <div className={hasCustomHeader ? "space-y-4" : "space-y-6"}>
