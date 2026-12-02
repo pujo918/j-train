@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
+import { IntroSplashOverlay } from '@/components/common/IntroSplashOverlay';
 
 export const metadata: Metadata = {
   title: 'J-TRAIN | Japanese Competition Training Platform - MAN 1 Pasuruan',
@@ -35,6 +36,7 @@ export default function RootLayout({
         />
       </head>
       <body className="bg-washi text-sumi antialiased selection:bg-crimson-tint selection:text-crimson-dark">
+        <IntroSplashOverlay />
         {children}
       </body>
     </html>
