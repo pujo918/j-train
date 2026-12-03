@@ -1,10 +1,13 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import { HeaderDesktop } from '@/components/common/HeaderDesktop';
 import { BottomNavMobile } from '@/components/common/BottomNavMobile';
 import { usePWAInstall } from '@/hooks/usePWAInstall';
 import { useAppStore } from '@/lib/data/store';
+import { isSupabaseConfigured } from '@/lib/supabase/client';
+import { subscribeSupabaseRealtime } from '@/lib/supabase/sync';
 import { Download, X } from 'lucide-react';
 
 export default function DashboardLayout({
@@ -12,13 +15,60 @@ export default function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const pathname = usePathname();
+  const router = useRouter();
   const { isInstallable, installApp } = usePWAInstall();
-  const { theme } = useAppStore();
-  const [hideBanner, setHideBanner] = React.useState(false);
+  const { theme, isAuthenticated, currentUser, hydrateFromSupabase } = useAppStore();
+  const [hideBanner, setHideBanner] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      if (isSupabaseConfigured()) {
+        await hydrateFromSupabase();
+      }
+      if (active) setHydrated(true);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [hydrateFromSupabase]);
+
+  // Subscribe to live Supabase Realtime updates across Siswa <-> Sensei
+  useEffect(() => {
+    if (!hydrated || !isAuthenticated || !isSupabaseConfigured()) return;
+    const unsubscribe = subscribeSupabaseRealtime(() => {
+      void hydrateFromSupabase();
+    });
+    return () => unsubscribe();
+  }, [hydrated, isAuthenticated, hydrateFromSupabase]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (!isAuthenticated) {
+      router.replace('/login');
+      return;
+    }
+    // Enforce clean role separation (shared /profil allowed for both)
+    if (pathname.startsWith('/sensei') && currentUser.role !== 'sensei') {
+      router.replace('/siswa');
+    } else if (pathname.startsWith('/siswa') && currentUser.role === 'sensei') {
+      router.replace('/sensei');
+    }
+  }, [hydrated, isAuthenticated, currentUser, pathname, router]);
+
+  if (!hydrated || !isAuthenticated) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-transparent">
+        <div className="w-8 h-8 rounded-full border-2 border-crimson border-t-transparent animate-spin" />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-transparent relative">

@@ -8,22 +8,25 @@ import { useAppStore } from '@/lib/data/store';
 
 export const BottomNavMobile: React.FC = () => {
   const pathname = usePathname();
-  const { currentUser } = useAppStore();
+  const { currentUser, notifications } = useAppStore();
 
   const isSensei = currentUser.role === 'sensei';
+  const unreadCount = notifications.filter(
+    (n) => n.student_id === currentUser.id && !n.is_read
+  ).length;
 
   const navItems = isSensei
     ? [
-        { label: 'Ringkasan', href: '/sensei', icon: Home, isActive: pathname === '/sensei' },
-        { label: 'Kelola Modul', href: '/sensei/manajemen', icon: LayoutGrid, isActive: pathname.startsWith('/sensei/manajemen') },
-        { label: 'Pantau Siswa', href: '/sensei#tabel-siswa', icon: TrendingUp, isActive: pathname.startsWith('/sensei/siswa') },
-        { label: 'Profil Guru', href: '/sensei', icon: User, isActive: false },
+        { label: 'Ringkasan', href: '/sensei', icon: Home, isActive: pathname === '/sensei', badge: 0 },
+        { label: 'Paket Soal', href: '/sensei?tab=paket', icon: LayoutGrid, isActive: pathname.startsWith('/sensei/kelola-paket'), badge: 0 },
+        { label: 'Siswa', href: '/sensei?tab=siswa', icon: TrendingUp, isActive: pathname.startsWith('/sensei/siswa'), badge: 0 },
+        { label: 'Profil', href: '/profil', icon: User, isActive: pathname === '/profil', badge: 0 },
       ]
     : [
-        { label: 'Beranda', href: '/siswa', icon: Home, isActive: pathname === '/siswa' },
-        { label: 'Ruang Lomba', href: '/siswa#katalog-lomba', icon: LayoutGrid, isActive: pathname.startsWith('/siswa/lomba') },
-        { label: 'Progres', href: '/siswa/progres', icon: TrendingUp, isActive: pathname === '/siswa/progres' },
-        { label: 'Profil', href: '/siswa/progres#profil', icon: User, isActive: false },
+        { label: 'Beranda', href: '/siswa', icon: Home, isActive: pathname === '/siswa', badge: 0 },
+        { label: 'Ruang Lomba', href: '/siswa#katalog-lomba', icon: LayoutGrid, isActive: pathname.startsWith('/siswa/lomba'), badge: 0 },
+        { label: 'Progres', href: '/siswa/progres', icon: TrendingUp, isActive: pathname === '/siswa/progres', badge: 0 },
+        { label: 'Profil', href: '/profil', icon: User, isActive: pathname === '/profil', badge: unreadCount },
       ];
 
   return (
@@ -44,6 +47,11 @@ export const BottomNavMobile: React.FC = () => {
                     active ? 'text-crimson' : 'text-[#9CA3AF]'
                   }`}
                 />
+                {item.badge > 0 && (
+                  <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-crimson text-white text-[9px] font-black flex items-center justify-center">
+                    {item.badge}
+                  </span>
+                )}
                 {active && (
                   <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-crimson" />
                 )}

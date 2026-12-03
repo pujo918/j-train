@@ -11,11 +11,53 @@ export type CompetitionCategory =
 export interface Profile {
   id: string;
   nisn?: string;
+  email?: string;
   full_name: string;
   role: UserRole;
   avatar_url?: string;
+  avatar_image?: string; // Data URL (compressed photo) or remote URL
+  bio?: string;
+  kelas?: string;
+  focus_category?: CompetitionCategory;
+  target_jlpt?: 'N5' | 'N4' | 'N3';
   created_at: string;
   updated_at: string;
+}
+
+export interface StudentSubmission {
+  id: string;
+  student_id: string;
+  student_name: string;
+  student_avatar: string;
+  student_avatar_image?: string;
+  student_nisn: string;
+  category: CompetitionCategory;
+  category_label: string;
+  type: 'audio' | 'photo' | 'quiz';
+  title: string;
+  score?: number | null;
+  duration?: string;
+  audio_data_url?: string;
+  image_data_url?: string;
+  checklist_summary?: string;
+  submitted_at: string;
+  status: 'pending' | 'verified' | 'revision';
+  sensei_feedback?: string;
+  reviewed_at?: string;
+  reviewed_by?: string;
+}
+
+export interface SenseiResponseNotification {
+  id: string;
+  student_id: string;
+  sensei_name: string;
+  category: CompetitionCategory;
+  category_label: string;
+  submission_title: string;
+  status: 'verified' | 'revision' | 'note';
+  message: string;
+  created_at: string;
+  is_read: boolean;
 }
 
 export interface PracticeSet {

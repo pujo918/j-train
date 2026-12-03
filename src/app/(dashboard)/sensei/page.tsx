@@ -23,11 +23,10 @@ import {
   Layers,
   ArrowRight,
 } from 'lucide-react';
-import { CompetitionCategory } from '@/types';
+import { CompetitionCategory, ReadinessStatus } from '@/types';
+import { useAppStore } from '@/lib/data/store';
+import { CATEGORIES_META } from '@/lib/utils';
 import {
-  INITIAL_STUDENT_HUB_DATA,
-  INITIAL_PENDING_REVIEWS,
-  INITIAL_LIVE_FEED_ITEMS,
   StudentHubProfile,
   PendingReviewItem,
   SenseiLiveFeedItem,
@@ -40,17 +39,159 @@ import { PackageWorkbench } from '@/components/sensei/kelola-paket/PackageWorkbe
 function SenseiWorkspaceInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const {
+    profiles,
+    results,
+    submissions,
+    activityFeed,
+    studentNotes,
+    reviewSubmission,
+    sendSenseiNoteToStudent,
+  } = useAppStore();
+
   const activeView = (() => {
     const t = searchParams.get('tab');
     if (t === 'inbox' || t === 'siswa' || t === 'paket') return t;
     return 'ringkasan';
   })();
+
   // ---------------------------------------------------------------------------
-  // 1. DATA STATE & REAL-TIME EMULATION
+  // 1. LIVE REACTIVE DATA FROM SHARED STORE (ZERO PROTOTYPE DUMMY DATA)
   // ---------------------------------------------------------------------------
-  const [studentsData, setStudentsData] = useState<StudentHubProfile[]>(INITIAL_STUDENT_HUB_DATA);
-  const [pendingReviews, setPendingReviews] = useState<PendingReviewItem[]>(INITIAL_PENDING_REVIEWS);
-  const [liveFeed, setLiveFeed] = useState<SenseiLiveFeedItem[]>(INITIAL_LIVE_FEED_ITEMS);
+  const studentsData: StudentHubProfile[] = useMemo(() => {
+    return profiles
+      .filter((p) => p.role === 'siswa')
+      .map((student) => {
+        const studentResults = results.filter((r) => r.user_id === student.id);
+        const scoredResults = studentResults.filter((r) => r.score !== null);
+        const studentSubs = submissions.filter((s) => s.student_id === student.id);
+        const pendingSubs = studentSubs.filter((s) => s.status === 'pending');
+
+        const avgScore =
+          scoredResults.length > 0
+            ? Math.round(
+                (scoredResults.reduce((sum, r) => sum + (r.score || 0), 0) /
+                  scoredResults.length) *
+                  10
+              ) / 10
+            : null;
+
+        const focusCat: CompetitionCategory =
+          studentResults[0]?.category || student.focus_category || 'kanji';
+        const meta = CATEGORIES_META[focusCat];
+
+        const isQuiz =
+          focusCat === 'kanji' ||
+          focusCat === 'cerdas_cermat' ||
+          focusCat === 'kikikakitori';
+
+        let readiness: ReadinessStatus = 'Berkembang';
+        if (avgScore !== null) {
+          if (avgScore >= 80) readiness = 'Siap Lomba';
+          else if (avgScore >= 65) readiness = 'Berkembang';
+          else readiness = 'Butuh Bimbingan';
+        }
+
+        const needsAttention =
+          (avgScore !== null && avgScore < 70) || pendingSubs.length > 0;
+
+        const prePostScores = [...scoredResults]
+          .reverse()
+          .map((r, idx) => ({
+            label: `Tes ${idx + 1}`,
+            score: r.score || 0,
+          }));
+
+        return {
+          id: student.id,
+          nisn: student.nisn || '-',
+          name: student.full_name,
+          avatar: student.avatar_url || student.full_name.charAt(0).toUpperCase(),
+          focusCategory: focusCat,
+          focusCategoryName: meta?.name || focusCat,
+          focusCategoryKanji: meta?.kanji || '',
+          sessionsCompletedText:
+            studentResults.length > 0
+              ? `${studentResults.length} Sesi`
+              : 'Belum ada sesi',
+          metricStatusText:
+            avgScore !== null
+              ? `${avgScore} Pts`
+              : studentSubs.length > 0
+                ? `${studentSubs.length} Karya`
+                : 'Belum ada skor',
+          isQuiz,
+          numericScore: avgScore,
+          readiness,
+          needsAttention,
+          prePostScores,
+          tasks: studentResults.slice(0, 6).map((r) => ({
+            id: r.id,
+            title: r.set_title || 'Latihan Mandiri',
+            scoreText: r.score !== null ? `${r.score} Pts` : 'Terkirim',
+            isCompleted: r.is_completed,
+            isPassed: r.score === null || r.score >= 70,
+          })),
+          recordings: studentSubs
+            .filter((s) => s.type === 'audio')
+            .map((s) => ({
+              id: s.id,
+              title: s.title,
+              category: s.category_label,
+              duration: s.duration || '00:10',
+              timestamp: new Date(s.submitted_at).toLocaleDateString('id-ID', {
+                day: 'numeric',
+                month: 'short',
+                hour: '2-digit',
+                minute: '2-digit',
+              }),
+            })),
+          notes: studentNotes[student.id] || '',
+        };
+      });
+  }, [profiles, results, submissions, studentNotes]);
+
+  const pendingReviews: PendingReviewItem[] = useMemo(() => {
+    return submissions.map((s) => ({
+      id: s.id,
+      studentId: s.student_id,
+      studentName: s.student_name,
+      studentAvatar: s.student_avatar,
+      nisn: s.student_nisn,
+      category: s.category,
+      categoryLabel: s.category_label,
+      type: s.type === 'photo' ? 'photo' : 'audio',
+      title: s.title,
+      duration: s.duration || '00:10',
+      waveformSeed: [35, 60, 45, 80, 65, 90, 55, 70, 40, 85, 60, 50, 75, 45, 65, 40],
+      checklistSummary: s.checklist_summary || 'Karya dikirim siswa secara langsung',
+      sheetCount: 1,
+      submittedAt: s.submitted_at,
+      timeAgo: new Date(s.submitted_at).toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+      status: s.status,
+      feedbackNotes: s.sensei_feedback,
+    }));
+  }, [submissions]);
+
+  const liveFeed: SenseiLiveFeedItem[] = useMemo(() => {
+    return activityFeed.map((a) => ({
+      id: a.id,
+      studentName: a.user_name,
+      studentAvatar: a.user_avatar || a.user_name.charAt(0).toUpperCase(),
+      category: a.category,
+      categoryLabel: CATEGORIES_META[a.category]?.name || a.category,
+      actionText: a.title,
+      scoreText: a.score !== null && a.score !== undefined ? `${a.score} Pts` : undefined,
+      timeAgo: new Date(a.timestamp).toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+      timestamp: a.timestamp,
+    }));
+  }, [activityFeed]);
 
   // Filters & Sorting
   const [searchQuery, setSearchQuery] = useState('');
@@ -71,7 +212,11 @@ function SenseiWorkspaceInner() {
   const [feedbackSentToast, setFeedbackSentToast] = useState<string | null>(null);
 
   // Drawer & Lightbox State
-  const [selectedStudentForDrawer, setSelectedStudentForDrawer] = useState<StudentHubProfile | null>(null);
+  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const selectedStudentForDrawer = useMemo(
+    () => studentsData.find((s) => s.id === selectedStudentId) || null,
+    [studentsData, selectedStudentId]
+  );
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [lightboxData, setLightboxData] = useState<{
     isOpen: boolean;
@@ -93,7 +238,7 @@ function SenseiWorkspaceInner() {
 
       audioIntervalRef.current = setInterval(() => {
         setAudioProgress((prev) => {
-          if (prev >= 89) {
+          if (prev >= 15) {
             if (audioIntervalRef.current) clearInterval(audioIntervalRef.current);
             setPlayingAudioId(null);
             return 0;
@@ -117,76 +262,28 @@ function SenseiWorkspaceInner() {
   };
 
   // ---------------------------------------------------------------------------
-  // 3. ACTIONS: 1-CLICK VERIFICATION & SENSEI FEEDBACK
+  // 3. LIVE SENSEI -> SISWA ACTIONS (DELIVERED TO STUDENT PROFILE NOTIFICATIONS)
   // ---------------------------------------------------------------------------
   const handleVerifySubmission = (id: string, customMessage?: string) => {
-    setPendingReviews((prev) =>
-      prev.map((item) =>
-        item.id === id ? { ...item, status: 'verified', isVerified: true } : item
-      )
-    );
-
     const verifiedItem = pendingReviews.find((i) => i.id === id);
-    const msg = customMessage || `Verifikasi sah dicatat untuk ${verifiedItem?.studentName || 'siswa'}.`;
+    reviewSubmission(id, 'verified', customMessage);
+    const msg =
+      customMessage ||
+      `Verifikasi terkirim langsung ke Profil ${verifiedItem?.studentName || 'siswa'}.`;
     setFeedbackSentToast(msg);
-    setTimeout(() => setFeedbackSentToast(null), 3000);
-
-    if (verifiedItem) {
-      const newFeed: SenseiLiveFeedItem = {
-        id: `feed-auto-${Date.now()}`,
-        studentName: verifiedItem.studentName,
-        studentAvatar: verifiedItem.studentAvatar,
-        category: verifiedItem.category,
-        categoryLabel: verifiedItem.categoryLabel,
-        actionText: `Karya disetujui Sensei Nurul: ${verifiedItem.title}`,
-        timeAgo: 'Baru saja',
-        timestamp: new Date().toISOString(),
-      };
-      setLiveFeed((prev) => [newFeed, ...prev]);
-    }
+    setTimeout(() => setFeedbackSentToast(null), 3200);
   };
 
   const handleSendFeedbackNote = (id: string) => {
     if (!feedbackText.trim()) return;
-
-    setPendingReviews((prev) =>
-      prev.map((item) =>
-        item.id === id
-          ? { ...item, feedbackNotes: feedbackText, status: 'verified' }
-          : item
-      )
-    );
-
+    const item = pendingReviews.find((i) => i.id === id);
+    reviewSubmission(id, 'revision', feedbackText.trim());
     setActiveFeedbackInputId(null);
     setFeedbackText('');
-    setFeedbackSentToast('Catatan pembinaan berhasil dikirim ke dashboard siswa.');
-    setTimeout(() => setFeedbackSentToast(null), 3000);
-  };
-
-  const handleSimulateRealtimeStudentActivity = () => {
-    const randomStudents = [
-      { name: 'Budi Santoso', avatar: 'B', cat: 'kanji' as CompetitionCategory, label: 'Kanji', act: 'Menyelesaikan Simulasi Radikal Bushu', score: '95 Pts' },
-      { name: 'Siti Rahma', avatar: 'S', cat: 'rodoku' as CompetitionCategory, label: 'Rodoku', act: 'Mengunggah rekaman Take 3 (01:28)', score: undefined },
-      { name: 'Ahmad Zaki', avatar: 'A', cat: 'cerdas_cermat' as CompetitionCategory, label: 'CC', act: 'Mengerjakan Rapid Blitz 15 Detik', score: '90 Pts' },
-      { name: 'Dewi Lestari', avatar: 'D', cat: 'shodou' as CompetitionCategory, label: 'Shodou', act: 'Mengirimkan foto lembar kanji 『夢』', score: undefined },
-    ];
-    const picked = randomStudents[Math.floor(Math.random() * randomStudents.length)];
-
-    const newItem: SenseiLiveFeedItem = {
-      id: `sim-${Date.now()}`,
-      studentName: picked.name,
-      studentAvatar: picked.avatar,
-      category: picked.cat,
-      categoryLabel: picked.label,
-      actionText: picked.act,
-      scoreText: picked.score,
-      timeAgo: 'Baru saja',
-      timestamp: new Date().toISOString(),
-    };
-
-    setLiveFeed((prev) => [newItem, ...prev.slice(0, 8)]);
-    setFeedbackSentToast(`Sinyal Supabase Realtime diterima: ${picked.name} baru saja aktif.`);
-    setTimeout(() => setFeedbackSentToast(null), 3000);
+    setFeedbackSentToast(
+      `Catatan pembinaan terkirim langsung ke Profil ${item?.studentName || 'siswa'}.`
+    );
+    setTimeout(() => setFeedbackSentToast(null), 3200);
   };
 
   // ---------------------------------------------------------------------------
@@ -205,8 +302,8 @@ function SenseiWorkspaceInner() {
       })
       .sort((a, b) => {
         if (sortField === 'score') {
-          const scoreA = a.numericScore ?? (a.readiness === 'Siap Lomba' ? 85 : 60);
-          const scoreB = b.numericScore ?? (b.readiness === 'Siap Lomba' ? 85 : 60);
+          const scoreA = a.numericScore ?? -1;
+          const scoreB = b.numericScore ?? -1;
           return sortDirection === 'desc' ? scoreB - scoreA : scoreA - scoreB;
         }
         return 0;
@@ -214,19 +311,31 @@ function SenseiWorkspaceInner() {
   }, [studentsData, attentionFilterActive, categoryFilter, searchQuery, sortField, sortDirection]);
 
   const handleOpenDrawer = (student: StudentHubProfile) => {
-    setSelectedStudentForDrawer(student);
+    setSelectedStudentId(student.id);
     setIsDrawerOpen(true);
   };
 
   const handleSaveNotesFromDrawer = (studentId: string, notes: string) => {
-    setStudentsData((prev) =>
-      prev.map((s) => (s.id === studentId ? { ...s, notes } : s))
+    const target = studentsData.find((s) => s.id === studentId);
+    sendSenseiNoteToStudent(studentId, notes, target?.focusCategory || 'kanji');
+    setFeedbackSentToast(
+      `Catatan personal dikirim langsung ke Profil ${target?.name || 'siswa'}.`
     );
+    setTimeout(() => setFeedbackSentToast(null), 3200);
   };
 
-  // KPI Calculations
+  // Live KPI Calculations (zero hardcoded numbers)
   const totalStudents = studentsData.length;
-  const avgTeamScore = 78.7;
+  const allScoredResults = results.filter((r) => r.score !== null);
+  const avgTeamScore =
+    allScoredResults.length > 0
+      ? Math.round(
+          (allScoredResults.reduce((sum, r) => sum + (r.score || 0), 0) /
+            allScoredResults.length) *
+            10
+        ) / 10
+      : null;
+  const totalSessionsCount = results.length;
   const attentionCount = studentsData.filter((s) => s.needsAttention).length;
   const pendingCount = pendingReviews.filter((r) => r.status === 'pending').length;
 
@@ -284,10 +393,11 @@ function SenseiWorkspaceInner() {
               </div>
               <div className="mt-4">
                 <div className="text-2xl sm:text-3xl font-black tracking-tight">
-                  {avgTeamScore} <span className="text-xs font-bold text-white/80">Pts</span>
+                  {avgTeamScore !== null ? avgTeamScore : '—'}{' '}
+                  <span className="text-xs font-bold text-white/80">Pts</span>
                 </div>
                 <span className="inline-block mt-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-semibold">
-                  Kanji • CC • Kikikakitori
+                  Kanji • CC • Kikikakitori • Seiyu
                 </span>
               </div>
             </div>
@@ -309,7 +419,7 @@ function SenseiWorkspaceInner() {
                   {totalStudents} <span className="text-xs font-bold text-sumi-charcoal">Siswa</span>
                 </div>
                 <span className="inline-block mt-1.5 px-2.5 py-0.5 rounded-full bg-[#FAF7F2] border border-sumi-border/60 text-[10px] font-semibold text-sumi-charcoal">
-                  2 N5 • 4 N4
+                  Kontingen Aktif
                 </span>
               </div>
             </button>
@@ -328,10 +438,10 @@ function SenseiWorkspaceInner() {
               </div>
               <div className="mt-4">
                 <div className="text-2xl sm:text-3xl font-black text-sumi tracking-tight">
-                  11 <span className="text-xs font-bold text-sumi-charcoal">Sesi</span>
+                  {totalSessionsCount} <span className="text-xs font-bold text-sumi-charcoal">Sesi</span>
                 </div>
                 <span className="inline-block mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
-                  Pekan ini
+                  Tercatat live
                 </span>
               </div>
             </button>
@@ -745,46 +855,48 @@ function SenseiWorkspaceInner() {
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs text-sumi-charcoal font-medium">
-                  Aktivitas mandiri kontingen terkini
+                  Aktivitas mandiri kontingen secara langsung
                 </span>
-                <button
-                  type="button"
-                  onClick={handleSimulateRealtimeStudentActivity}
-                  className="text-[11px] font-semibold text-crimson hover:underline flex items-center gap-1"
-                >
-                  <Sparkles className="w-3 h-3" />
-                  <span>+ Simulasikan Aktivitas</span>
-                </button>
+                <span className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  Sinkronisasi Otomatis
+                </span>
               </div>
-              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                {liveFeed.map((feed) => (
-                  <div
-                    key={feed.id}
-                    className="p-3 rounded-2xl bg-[#FAF7F2]/80 border border-sumi-border/60 flex items-center gap-3 text-xs"
-                  >
-                    <span className="w-7 h-7 rounded-full bg-crimson text-white font-bold text-xs flex items-center justify-center flex-shrink-0">
-                      {feed.studentAvatar}
-                    </span>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-sumi truncate">
-                          {feed.studentName}{' '}
-                          <span className="font-medium text-sumi-muted">({feed.categoryLabel})</span>
-                        </span>
-                        <span className="text-[11px] text-sumi-muted whitespace-nowrap">
-                          {feed.timeAgo}
-                        </span>
+              {liveFeed.length === 0 ? (
+                <div className="p-6 rounded-2xl bg-[#FAF7F2] border border-dashed border-sumi-border text-center text-xs text-sumi-muted">
+                  Belum ada aktivitas latihan siswa yang masuk. Begitu siswa menyelesaikan latihan, riwayatnya muncul otomatis di sini.
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                  {liveFeed.map((feed) => (
+                    <div
+                      key={feed.id}
+                      className="p-3 rounded-2xl bg-[#FAF7F2]/80 border border-sumi-border/60 flex items-center gap-3 text-xs"
+                    >
+                      <span className="w-7 h-7 rounded-full bg-crimson text-white font-bold text-xs flex items-center justify-center flex-shrink-0">
+                        {feed.studentAvatar}
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-sumi truncate">
+                            {feed.studentName}{' '}
+                            <span className="font-medium text-sumi-muted">({feed.categoryLabel})</span>
+                          </span>
+                          <span className="text-[11px] text-sumi-muted whitespace-nowrap">
+                            {feed.timeAgo}
+                          </span>
+                        </div>
+                        <p className="text-sumi-charcoal text-[11px] truncate mt-0.5">
+                          {feed.actionText}{' '}
+                          {feed.scoreText && (
+                            <strong className="text-crimson font-bold">({feed.scoreText})</strong>
+                          )}
+                        </p>
                       </div>
-                      <p className="text-sumi-charcoal text-[11px] truncate mt-0.5">
-                        {feed.actionText}{' '}
-                        {feed.scoreText && (
-                          <strong className="text-crimson font-bold">({feed.scoreText})</strong>
-                        )}
-                      </p>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>

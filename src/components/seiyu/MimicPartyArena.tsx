@@ -28,6 +28,7 @@ import {
   MimicScoreResult,
 } from '@/lib/utils/mimicAudioScorer';
 import { SeiyuSpinWheel } from '@/components/seiyu/SeiyuSpinWheel';
+import { useAppStore } from '@/lib/data/store';
 
 type GameMode = 'solo' | 'party';
 type ScreenPhase = 'lobby' | 'playing' | 'summary';
@@ -379,6 +380,18 @@ export const MimicPartyArena: React.FC<MimicPartyArenaProps> = ({
           return [...filtered, take];
         });
         setTurnStage('result');
+
+        // Record real score & live submission to student progress + Sensei Hub
+        useAppStore.getState().submitPracticeResult({
+          set_id: `mimic-${currentClip.id}`,
+          category: 'seiyu',
+          score: score.totalScore,
+          total_questions: 1,
+          correct_answers: score.totalScore >= 70 ? 1 : 0,
+          time_spent_seconds: Math.max(1, Math.round(currentClip.durationSec)),
+          set_title: `Mimic Seiyu: ${currentClip.character} (${currentClip.anime})`,
+          type: 'voice_practiced',
+        });
 
         if (score.totalScore >= 85) {
           confetti({ particleCount: 55, spread: 60, origin: { y: 0.65 } });

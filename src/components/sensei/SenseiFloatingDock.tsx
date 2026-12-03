@@ -11,9 +11,9 @@ import {
   Moon,
   HelpCircle,
   LogOut,
+  User as UserIcon,
 } from 'lucide-react';
 import { useAppStore } from '@/lib/data/store';
-import { INITIAL_PENDING_REVIEWS } from '@/lib/data/senseiHubData';
 import { QuickGuideModal } from '@/components/common/QuickGuideModal';
 
 export type SenseiTabId = 'ringkasan' | 'inbox' | 'siswa' | 'paket';
@@ -22,10 +22,10 @@ export const SenseiFloatingDock: React.FC = () => {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { theme, toggleTheme, profiles, switchUser } = useAppStore();
+  const { theme, toggleTheme, submissions, logout } = useAppStore();
   const [isGuideOpen, setIsGuideOpen] = useState(false);
 
-  const pendingCount = INITIAL_PENDING_REVIEWS.filter((r) => r.status === 'pending').length;
+  const pendingCount = submissions.filter((s) => s.status === 'pending').length;
 
   const activeTab: SenseiTabId = (() => {
     if (pathname.startsWith('/sensei/kelola-paket') || pathname.startsWith('/sensei/manajemen')) {
@@ -47,10 +47,9 @@ export const SenseiFloatingDock: React.FC = () => {
     }
   };
 
-  const handleSwitchToSiswa = () => {
-    const student = profiles.find((p) => p.role === 'siswa');
-    if (student) switchUser(student.id);
-    router.push('/siswa');
+  const handleLogout = () => {
+    logout();
+    router.replace('/login');
   };
 
   const navItems: {
@@ -138,7 +137,6 @@ export const SenseiFloatingDock: React.FC = () => {
                     {item.badge}
                   </span>
                 )}
-                {/* Crisp Hover Tooltip to the Right */}
                 <span className="pointer-events-none opacity-0 group-hover:opacity-100 -translate-x-1 group-hover:translate-x-0 transition-all absolute left-full ml-3 px-3 py-1.5 rounded-xl bg-[#111827] border border-white/15 text-white text-xs font-bold whitespace-nowrap shadow-lg">
                   {item.label}
                   {item.badge !== undefined && item.badge > 0 ? ` (${item.badge})` : ''}
@@ -148,8 +146,19 @@ export const SenseiFloatingDock: React.FC = () => {
           })}
         </nav>
 
-        {/* Bottom Utility Pill: Panduan & Mode Siswa */}
+        {/* Bottom Utility Pill: Profil, Panduan & Keluar */}
         <div className="bg-white/90 backdrop-blur-md border border-sumi-border/90 rounded-full p-1.5 shadow-xl flex flex-col items-center gap-1">
+          <button
+            type="button"
+            onClick={() => router.push('/profil')}
+            aria-label="Profil Sensei"
+            className="group relative w-10 h-10 rounded-full flex items-center justify-center text-sumi-charcoal hover:text-crimson hover:bg-washi transition-all"
+          >
+            <UserIcon className="w-4 h-4" />
+            <span className="pointer-events-none opacity-0 group-hover:opacity-100 -translate-x-1 group-hover:translate-x-0 transition-all absolute left-full ml-3 px-2.5 py-1 rounded-lg bg-[#111827] border border-white/15 text-white text-[11px] font-bold whitespace-nowrap shadow-lg">
+              Profil Sensei
+            </span>
+          </button>
           <button
             type="button"
             onClick={() => setIsGuideOpen(true)}
@@ -163,13 +172,13 @@ export const SenseiFloatingDock: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={handleSwitchToSiswa}
-            aria-label="Beralih ke Mode Siswa"
+            onClick={handleLogout}
+            aria-label="Keluar Akun"
             className="group relative w-10 h-10 rounded-full flex items-center justify-center text-sumi-charcoal hover:text-crimson hover:bg-washi transition-all"
           >
             <LogOut className="w-4 h-4" />
             <span className="pointer-events-none opacity-0 group-hover:opacity-100 -translate-x-1 group-hover:translate-x-0 transition-all absolute left-full ml-3 px-2.5 py-1 rounded-lg bg-[#111827] border border-white/15 text-white text-[11px] font-bold whitespace-nowrap shadow-lg">
-              Ke Mode Siswa
+              Keluar
             </span>
           </button>
         </div>

@@ -3,18 +3,19 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { 
-  ChevronDown, 
-  Sparkles, 
-  Bell, 
-  GraduationCap, 
+import {
+  ChevronDown,
+  Sparkles,
+  Bell,
   X,
   Calendar,
   Award,
-  RefreshCw,
   HelpCircle,
   Sun,
-  Moon
+  Moon,
+  User as UserIcon,
+  LogOut,
+  MessageSquare,
 } from 'lucide-react';
 import { useAppStore } from '@/lib/data/store';
 import { usePWAInstall } from '@/hooks/usePWAInstall';
@@ -23,14 +24,22 @@ import { QuickGuideModal } from '@/components/common/QuickGuideModal';
 export const HeaderDesktop: React.FC = () => {
   const pathname = usePathname();
   const router = useRouter();
-  const { currentUser, profiles, switchUser, theme, toggleTheme } = useAppStore();
+  const { currentUser, logout, theme, toggleTheme, notifications } = useAppStore();
   const { isInstallable, installApp } = usePWAInstall();
 
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [isMadingModalOpen, setIsMadingModalOpen] = useState(false);
   const [isGuideModalOpen, setIsGuideModalOpen] = useState(false);
 
-  const isSenseiPath = pathname.startsWith('/sensei');
+  const unreadCount = notifications.filter(
+    (n) => n.student_id === currentUser.id && !n.is_read
+  ).length;
+
+  const handleLogout = () => {
+    setIsProfileMenuOpen(false);
+    logout();
+    router.replace('/login');
+  };
 
   return (
     <>
@@ -157,49 +166,29 @@ export const HeaderDesktop: React.FC = () => {
                 <span>Panduan</span>
               </button>
 
-              {/* Fast Portal Switcher: Siswa / Sensei */}
-              <div className="flex items-center bg-[#EFE6D8]/90 p-1 rounded-full border border-[#DFD3C3] text-xs shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)]">
-                <button
-                  onClick={() => {
-                    const student = profiles.find(p => p.role === 'siswa');
-                    if (student) switchUser(student.id);
-                    router.push('/siswa');
-                  }}
-                  className={`px-3.5 py-1 rounded-full font-bold transition-all ${
-                    !isSenseiPath
-                      ? 'bg-white text-crimson shadow-sm'
-                      : 'text-sumi-charcoal hover:text-sumi'
-                  }`}
-                >
-                  Siswa
-                </button>
-                <button
-                  onClick={() => {
-                    const sensei = profiles.find(p => p.role === 'sensei');
-                    if (sensei) switchUser(sensei.id);
-                    router.push('/sensei');
-                  }}
-                  className={`px-3.5 py-1 rounded-full font-bold transition-all flex items-center gap-1 ${
-                    isSenseiPath
-                      ? 'bg-crimson text-white shadow-sm'
-                      : 'text-sumi-charcoal hover:text-sumi'
-                  }`}
-                >
-                  <GraduationCap className="w-3.5 h-3.5" />
-                  <span>Sensei</span>
-                </button>
-              </div>
-
-              {/* Profile Block with Mading Madrasah underneath (Matching Mockup exactly) */}
+              {/* Profile Block with Mading Madrasah underneath */}
               <div className="flex flex-col items-end">
-                {/* Top: Avatar Pill */}
+                {/* Top: Avatar Pill + Unread Sensei Response Badge */}
                 <div className="relative">
                   <button
                     onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
-                    className="flex items-center gap-2 hover:opacity-80 transition-opacity focus:outline-none"
+                    className="flex items-center gap-2 hover:opacity-85 transition-opacity focus:outline-none"
                   >
-                    <div className="w-8 h-8 rounded-full bg-[#B91C1C] text-white font-bold text-sm flex items-center justify-center shadow-sm">
-                      {currentUser.avatar_url || currentUser.full_name.charAt(0)}
+                    <div className="relative w-8 h-8 rounded-full bg-[#B91C1C] text-white font-bold text-sm flex items-center justify-center shadow-sm overflow-hidden">
+                      {currentUser.avatar_image ? (
+                        <img
+                          src={currentUser.avatar_image}
+                          alt={currentUser.full_name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        currentUser.avatar_url || currentUser.full_name.charAt(0)
+                      )}
+                      {unreadCount > 0 && (
+                        <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-amber-400 text-[#111827] text-[9px] font-black flex items-center justify-center border border-white">
+                          {unreadCount}
+                        </span>
+                      )}
                     </div>
                     <span className="text-xs font-bold text-sumi">
                       {currentUser.full_name}
@@ -207,58 +196,49 @@ export const HeaderDesktop: React.FC = () => {
                     <ChevronDown className={`w-3.5 h-3.5 text-sumi-charcoal transition-transform ${isProfileMenuOpen ? 'rotate-180' : ''}`} />
                   </button>
 
-                  {/* Dropdown Menu */}
+                  {/* Dropdown Menu (Profil & Keluar — No Demo Switcher) */}
                   {isProfileMenuOpen && (
                     <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl shadow-xl border border-sumi-border py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
-                      <div className="px-4 py-2 border-b border-sumi-border">
-                        <p className="text-xs font-semibold text-sumi-muted">Masuk sebagai:</p>
-                        <p className="text-sm font-bold text-sumi">{currentUser.full_name}</p>
-                        <p className="text-xs text-sumi-charcoal">
-                          {currentUser.role === 'sensei' ? `NIP: ${currentUser.nisn}` : `NISN: ${currentUser.nisn}`}
+                      <div className="px-4 py-2.5 border-b border-sumi-border">
+                        <p className="text-[11px] font-semibold text-sumi-muted">
+                          {currentUser.role === 'sensei' ? 'Sensei Pembina' : 'Siswa Kontingen'}
+                        </p>
+                        <p className="text-sm font-bold text-sumi truncate">{currentUser.full_name}</p>
+                        <p className="text-[11px] text-sumi-charcoal truncate">
+                          {currentUser.role === 'sensei'
+                            ? currentUser.email || `NIP: ${currentUser.nisn}`
+                            : `NISN: ${currentUser.nisn}`}
                         </p>
                       </div>
 
                       <div className="py-1">
-                        <div className="px-4 py-1.5 text-[11px] font-bold text-sumi-muted uppercase tracking-wider">
-                          Ganti Akun Demo:
-                        </div>
-                        {profiles.map((p) => (
-                          <button
-                            key={p.id}
-                            onClick={() => {
-                              switchUser(p.id);
-                              setIsProfileMenuOpen(false);
-                              if (p.role === 'sensei') {
-                                router.push('/sensei');
-                              } else {
-                                router.push('/siswa');
-                              }
-                            }}
-                            className={`w-full px-4 py-2 text-left text-xs flex items-center justify-between hover:bg-crimson-tint/30 transition-colors ${
-                              p.id === currentUser.id ? 'font-bold text-crimson bg-crimson-subtle' : 'text-sumi'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2">
-                              <span className="w-5 h-5 rounded-full bg-crimson-tint text-crimson text-[10px] font-bold flex items-center justify-center">
-                                {p.avatar_url || p.full_name[0]}
-                              </span>
-                              <span>{p.full_name}</span>
-                            </div>
-                            <span className="text-[10px] text-sumi-muted capitalize">
-                              {p.role}
+                        <Link
+                          href="/profil"
+                          onClick={() => setIsProfileMenuOpen(false)}
+                          className="w-full px-4 py-2.5 text-left text-xs flex items-center justify-between text-sumi hover:bg-crimson-tint/30 transition-colors font-semibold"
+                        >
+                          <span className="flex items-center gap-2">
+                            <UserIcon className="w-3.5 h-3.5 text-crimson" />
+                            <span>Profil &amp; Pengaturan</span>
+                          </span>
+                          {unreadCount > 0 && (
+                            <span className="px-2 py-0.5 rounded-full bg-crimson text-white text-[10px] font-black flex items-center gap-1">
+                              <MessageSquare className="w-2.5 h-2.5" />
+                              {unreadCount}
                             </span>
-                          </button>
-                        ))}
+                          )}
+                        </Link>
                       </div>
 
                       <div className="border-t border-sumi-border pt-1">
-                        <Link
-                          href="/login"
-                          onClick={() => setIsProfileMenuOpen(false)}
-                          className="block px-4 py-2 text-xs text-crimson hover:bg-crimson-tint/30 font-semibold"
+                        <button
+                          type="button"
+                          onClick={handleLogout}
+                          className="w-full px-4 py-2 text-left text-xs text-crimson hover:bg-crimson-tint/30 font-semibold flex items-center gap-2"
                         >
-                          Keluar / Halaman Login
-                        </Link>
+                          <LogOut className="w-3.5 h-3.5" />
+                          <span>Keluar Akun</span>
+                        </button>
                       </div>
                     </div>
                   )}
@@ -317,25 +297,6 @@ export const HeaderDesktop: React.FC = () => {
               </button>
 
               <button
-                onClick={() => {
-                  if (currentUser.role === 'siswa') {
-                    const sensei = profiles.find(p => p.role === 'sensei');
-                    if (sensei) switchUser(sensei.id);
-                    router.push('/sensei');
-                  } else {
-                    const student = profiles.find(p => p.role === 'siswa');
-                    if (student) switchUser(student.id);
-                    router.push('/siswa');
-                  }
-                }}
-                className="px-2 py-1 text-[11px] font-bold rounded-lg border border-sumi-border bg-white text-sumi-charcoal flex items-center gap-1 whitespace-nowrap shrink-0"
-                title="Ganti Mode Siswa / Sensei"
-              >
-                <RefreshCw className="w-3 h-3 text-crimson shrink-0" />
-                <span>{currentUser.role === 'siswa' ? 'Sensei' : 'Siswa'}</span>
-              </button>
-
-              <button
                 onClick={() => setIsMadingModalOpen(true)}
                 className="w-7 h-7 rounded-full bg-crimson-tint flex items-center justify-center text-crimson shrink-0"
                 aria-label="Mading Madrasah"
@@ -346,54 +307,59 @@ export const HeaderDesktop: React.FC = () => {
               <div className="relative">
                 <button
                   onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
-                  className="w-7 h-7 rounded-full bg-[#B91C1C] text-white text-xs font-bold flex items-center justify-center shadow-sm shrink-0"
+                  className="relative w-7 h-7 rounded-full bg-[#B91C1C] text-white text-xs font-bold flex items-center justify-center shadow-sm shrink-0 overflow-hidden"
                   aria-label="Menu Profil"
                 >
-                  {currentUser.avatar_url || currentUser.full_name.charAt(0)}
+                  {currentUser.avatar_image ? (
+                    <img
+                      src={currentUser.avatar_image}
+                      alt={currentUser.full_name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    currentUser.avatar_url || currentUser.full_name.charAt(0)
+                  )}
+                  {unreadCount > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-amber-400 border border-white" />
+                  )}
                 </button>
 
                 {isProfileMenuOpen && (
                   <div className="absolute right-0 mt-2 w-60 bg-white rounded-2xl shadow-xl border border-sumi-border py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
                     <div className="px-4 py-2 border-b border-sumi-border">
-                      <p className="text-xs font-bold text-sumi">{currentUser.full_name}</p>
-                      <p className="text-[11px] text-sumi-muted">
-                        {currentUser.role === 'sensei' ? `NIP: ${currentUser.nisn}` : `NISN: ${currentUser.nisn}`}
+                      <p className="text-xs font-bold text-sumi truncate">{currentUser.full_name}</p>
+                      <p className="text-[11px] text-sumi-muted truncate">
+                        {currentUser.role === 'sensei'
+                          ? currentUser.email || `NIP: ${currentUser.nisn}`
+                          : `NISN: ${currentUser.nisn}`}
                       </p>
                     </div>
                     <div className="py-1">
-                      <p className="px-4 py-1 text-[10px] font-bold text-sumi-muted uppercase">
-                        Ganti Profil (Demo)
-                      </p>
-                      {profiles.map((p) => (
-                        <button
-                          key={p.id}
-                          onClick={() => {
-                            switchUser(p.id);
-                            setIsProfileMenuOpen(false);
-                            router.push(p.role === 'sensei' ? '/sensei' : '/siswa');
-                          }}
-                          className={`w-full px-4 py-2 text-left text-xs flex items-center justify-between hover:bg-crimson-tint/30 transition-colors ${
-                            p.id === currentUser.id ? 'font-bold text-crimson bg-crimson-subtle' : 'text-sumi'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="w-5 h-5 rounded-full bg-crimson-tint text-crimson text-[10px] font-bold flex items-center justify-center">
-                              {p.avatar_url || p.full_name[0]}
-                            </span>
-                            <span>{p.full_name}</span>
-                          </div>
-                          <span className="text-[10px] text-sumi-muted capitalize">{p.role}</span>
-                        </button>
-                      ))}
+                      <Link
+                        href="/profil"
+                        onClick={() => setIsProfileMenuOpen(false)}
+                        className="w-full px-4 py-2 text-left text-xs flex items-center justify-between text-sumi hover:bg-crimson-tint/30 font-semibold"
+                      >
+                        <span className="flex items-center gap-2">
+                          <UserIcon className="w-3.5 h-3.5 text-crimson" />
+                          <span>Profil &amp; Respon Sensei</span>
+                        </span>
+                        {unreadCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-crimson text-white text-[10px] font-black">
+                            {unreadCount}
+                          </span>
+                        )}
+                      </Link>
                     </div>
                     <div className="border-t border-sumi-border pt-1">
-                      <Link
-                        href="/login"
-                        onClick={() => setIsProfileMenuOpen(false)}
-                        className="block px-4 py-2 text-xs text-crimson hover:bg-crimson-tint/30 font-semibold"
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="w-full px-4 py-2 text-left text-xs text-crimson hover:bg-crimson-tint/30 font-semibold flex items-center gap-2"
                       >
-                        Keluar / Halaman Login
-                      </Link>
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Keluar Akun</span>
+                      </button>
                     </div>
                   </div>
                 )}
@@ -407,7 +373,7 @@ export const HeaderDesktop: React.FC = () => {
       <QuickGuideModal
         isOpen={isGuideModalOpen}
         onClose={() => setIsGuideModalOpen(false)}
-        defaultRole={isSenseiPath ? 'sensei' : 'siswa'}
+        defaultRole={currentUser.role}
       />
 
       {/* MADING MADRASAH MODAL */}

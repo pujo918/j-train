@@ -112,7 +112,13 @@ export default function SiswaProgresPage() {
             <TrendingUp className="w-4 h-4 text-crimson" />
           </div>
           <div className="text-lg sm:text-xl font-black text-sumi mt-1">
-            {avgScore >= 80 ? 'Siap Lomba' : avgScore >= 65 ? 'Berkembang' : 'Butuh Bimbingan'}
+            {quizResults.length === 0
+              ? 'Belum Ada Data'
+              : avgScore >= 80
+                ? 'Siap Lomba'
+                : avgScore >= 65
+                  ? 'Berkembang'
+                  : 'Butuh Bimbingan'}
           </div>
           <span className="text-[11px] text-emerald-600 font-semibold mt-1 block">
             Target Nilai: ≥ 80.0

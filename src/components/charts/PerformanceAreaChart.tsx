@@ -9,24 +9,30 @@ interface PerformanceAreaChartProps {
 }
 
 export const PerformanceAreaChart: React.FC<PerformanceAreaChartProps> = ({
-  dataPoints = [65, 72, 70, 85, 82, 90, 95],
+  dataPoints = [],
   height = 100,
-  className = "",
+  className = '',
 }) => {
-  if (dataPoints.length === 0) return null;
+  if (!dataPoints || dataPoints.length === 0) {
+    return (
+      <div className="h-[85px] flex items-center justify-center text-xs text-sumi-muted italic bg-washi/70 rounded-xl border border-dashed border-sumi-border px-3 text-center">
+        Belum ada skor latihan — selesaikan sesi pertama untuk melihat kurva perkembanganmu.
+      </div>
+    );
+  }
 
+  const safePoints = dataPoints.length === 1 ? [dataPoints[0], dataPoints[0]] : dataPoints;
   const width = 400;
   const maxVal = 100;
-  const minVal = 40;
+  const minVal = 0;
 
-  // Convert points to SVG coordinates
-  const pts = dataPoints.map((val, idx) => {
-    const x = (idx / (dataPoints.length - 1)) * width;
-    const y = height - ((val - minVal) / (maxVal - minVal)) * (height - 20) - 10;
-    return { x, y, val };
+  const pts = safePoints.map((val, idx) => {
+    const clamped = Math.max(minVal, Math.min(maxVal, val));
+    const x = (idx / (safePoints.length - 1)) * width;
+    const y = height - ((clamped - minVal) / (maxVal - minVal)) * (height - 20) - 10;
+    return { x, y, val: clamped };
   });
 
-  // Create smooth bezier curve string
   let pathD = `M ${pts[0].x} ${pts[0].y}`;
   for (let i = 0; i < pts.length - 1; i++) {
     const curr = pts[i];
@@ -38,7 +44,6 @@ export const PerformanceAreaChart: React.FC<PerformanceAreaChartProps> = ({
     pathD += ` C ${cpX1} ${cpY1}, ${cpX2} ${cpY2}, ${next.x} ${next.y}`;
   }
 
-  // Area path (closed at the bottom)
   const areaD = `${pathD} L ${width} ${height} L 0 ${height} Z`;
 
   return (
@@ -49,7 +54,6 @@ export const PerformanceAreaChart: React.FC<PerformanceAreaChartProps> = ({
         preserveAspectRatio="none"
       >
         <defs>
-          {/* Crimson to transparent gradient */}
           <linearGradient id="crimsonGradient" x1="0%" y1="0%" x2="0%" y2="100%">
             <stop offset="0%" stopColor="#B91C1C" stopOpacity="0.35" />
             <stop offset="50%" stopColor="#DC2626" stopOpacity="0.15" />
@@ -57,10 +61,8 @@ export const PerformanceAreaChart: React.FC<PerformanceAreaChartProps> = ({
           </linearGradient>
         </defs>
 
-        {/* Shaded Area */}
         <path d={areaD} fill="url(#crimsonGradient)" />
 
-        {/* Smooth Top Line */}
         <path
           d={pathD}
           fill="none"
@@ -70,7 +72,6 @@ export const PerformanceAreaChart: React.FC<PerformanceAreaChartProps> = ({
           strokeLinejoin="round"
         />
 
-        {/* Data points dots */}
         {pts.map((pt, i) => (
           <g key={i}>
             <circle

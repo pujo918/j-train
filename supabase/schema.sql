@@ -1,160 +1,396 @@
--- ==============================================================================
--- J-TRAIN: Japanese Competition Training Platform (MAN 1 Pasuruan)
--- SUPABASE RELATIONAL DATABASE SCHEMA & ROW LEVEL SECURITY (RLS)
--- ==============================================================================
+-- ============================================================================
+-- J-TRAIN (MAN 1 PASURUAN) — PRODUCTION SUPABASE SCHEMA & SECURITY (RLS)
+-- Jalankan seluruh script ini di Supabase Dashboard -> SQL Editor -> Run
+-- ============================================================================
 
--- 1. ENUMS
-DO $$ BEGIN
-    CREATE TYPE user_role AS ENUM ('siswa', 'sensei');
-EXCEPTION
-    WHEN duplicate_object THEN null;
-END $$;
+-- 1. EXTENSIONS
+create extension if not exists "pgcrypto";
 
-DO $$ BEGIN
-    CREATE TYPE competition_category_enum AS ENUM ('kanji', 'cerdas_cermat', 'kikikakitori', 'rodoku', 'seiyu', 'shodou');
-EXCEPTION
-    WHEN duplicate_object THEN null;
-END $$;
-
--- 2. PROFILES TABLE
-CREATE TABLE IF NOT EXISTS public.profiles (
-    id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-    nisn VARCHAR(20) UNIQUE,
-    full_name TEXT NOT NULL,
-    role user_role DEFAULT 'siswa'::user_role NOT NULL,
-    avatar_url TEXT,
-    created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
-    updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
+-- 2. TABLES
+-- ----------------------------------------------------------------------------
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  nisn text unique,
+  email text unique,
+  full_name text not null,
+  role text not null default 'siswa' check (role in ('siswa', 'sensei')),
+  avatar_url text,
+  avatar_image text,
+  bio text default '',
+  kelas text default '',
+  focus_category text default 'kanji' check (
+    focus_category in ('kanji', 'cerdas_cermat', 'kikikakitori', 'rodoku', 'seiyu', 'shodou')
+  ),
+  target_jlpt text default 'N4' check (target_jlpt in ('N5', 'N4', 'N3')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
 
--- 3. PRACTICE SETS TABLE
-CREATE TABLE IF NOT EXISTS public.practice_sets (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    category competition_category_enum NOT NULL,
-    title TEXT NOT NULL,
-    description TEXT,
-    difficulty_level VARCHAR(50) DEFAULT 'Menengah',
-    duration_minutes INT DEFAULT 0, -- 0 jika tanpa batas waktu
-    audio_reference_url TEXT, -- untuk rodoku/seiyu/kikikakitori
-    script_content TEXT, -- teks naskah bacaan / furigana
-    is_published BOOLEAN DEFAULT false NOT NULL,
-    metadata JSONB DEFAULT '{}'::jsonb, -- Atribut unik adaptif per cabang lomba
-    created_by UUID REFERENCES public.profiles(id),
-    created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
+create table if not exists public.practice_sets (
+  id text primary key,
+  category text not null check (
+    category in ('kanji', 'cerdas_cermat', 'kikikakitori', 'rodoku', 'seiyu', 'shodou')
+  ),
+  title text not null,
+  description text default '',
+  difficulty_level text not null default 'Menengah (N4)',
+  duration_minutes int not null default 10 check (duration_minutes >= 0),
+  audio_reference_url text,
+  script_content text,
+  is_published boolean not null default false,
+  created_by uuid references public.profiles(id) on delete set null,
+  questions_count int not null default 0,
+  metadata jsonb default '{}'::jsonb,
+  created_at timestamptz not null default now()
 );
 
--- 4. QUESTIONS TABLE
-CREATE TABLE IF NOT EXISTS public.questions (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    set_id UUID NOT NULL REFERENCES public.practice_sets(id) ON DELETE CASCADE,
-    question_text TEXT NOT NULL,
-    audio_url TEXT,
-    image_url TEXT,
-    options JSONB NOT NULL, -- Format: [{"key": "A", "text": "xxx"}, {"key": "B", "text": "yyy"}]
-    correct_key VARCHAR(5) NOT NULL, -- "A", "B", "C", atau "D"
-    explanation TEXT,
-    metadata JSONB DEFAULT '{}'::jsonb, -- Atribut unik adaptif per butir soal (rubrik, emosi, dikte normalisasi, dll.)
-    order_index INT DEFAULT 1 NOT NULL
+create table if not exists public.questions (
+  id text primary key,
+  set_id text not null references public.practice_sets(id) on delete cascade,
+  question_text text not null,
+  audio_url text,
+  image_url text,
+  options jsonb not null default '[]'::jsonb,
+  correct_key text not null,
+  explanation text,
+  order_index int not null default 0,
+  metadata jsonb default '{}'::jsonb
 );
 
--- 5. PRACTICE RESULTS TABLE
-CREATE TABLE IF NOT EXISTS public.practice_results (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-    set_id UUID NOT NULL REFERENCES public.practice_sets(id) ON DELETE CASCADE,
-    category competition_category_enum NOT NULL,
-    score NUMERIC(5,2), -- NULL untuk latihan non-kuis (Rodoku/Seiyu/Shodou)
-    total_questions INT DEFAULT 0,
-    correct_answers INT DEFAULT 0,
-    time_spent_seconds INT DEFAULT 0,
-    is_completed BOOLEAN DEFAULT true NOT NULL,
-    completed_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
+create table if not exists public.practice_results (
+  id text primary key default ('res-' || extract(epoch from now())::bigint::text || '-' || substr(md5(random()::text), 1, 6)),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  set_id text not null,
+  category text not null check (
+    category in ('kanji', 'cerdas_cermat', 'kikikakitori', 'rodoku', 'seiyu', 'shodou')
+  ),
+  score numeric(5,2) check (score is null or (score >= 0 and score <= 100)),
+  total_questions int not null default 0 check (total_questions >= 0),
+  correct_answers int not null default 0 check (correct_answers >= 0),
+  time_spent_seconds int not null default 0 check (time_spent_seconds >= 0),
+  is_completed boolean not null default true,
+  set_title text,
+  completed_at timestamptz not null default now()
 );
 
--- 6. ENABLE ROW LEVEL SECURITY
-ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.practice_sets ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.questions ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.practice_results ENABLE ROW LEVEL SECURITY;
-
--- 7. RLS POLICIES
--- Profiles
-DROP POLICY IF EXISTS "Public profiles can be viewed by authenticated users" ON public.profiles;
-CREATE POLICY "Public profiles can be viewed by authenticated users" 
-ON public.profiles FOR SELECT TO authenticated USING (true);
-
-DROP POLICY IF EXISTS "Users can update own profile" ON public.profiles;
-CREATE POLICY "Users can update own profile" 
-ON public.profiles FOR UPDATE TO authenticated USING (auth.uid() = id);
-
--- Practice Sets
-DROP POLICY IF EXISTS "Published sets are viewable by all authenticated users" ON public.practice_sets;
-CREATE POLICY "Published sets are viewable by all authenticated users" 
-ON public.practice_sets FOR SELECT TO authenticated USING (
-    is_published = true OR auth.jwt() ->> 'role' = 'sensei' OR 
-    EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'sensei')
+create table if not exists public.student_submissions (
+  id text primary key default ('sub-' || extract(epoch from now())::bigint::text || '-' || substr(md5(random()::text), 1, 6)),
+  student_id uuid not null references public.profiles(id) on delete cascade,
+  student_name text not null,
+  student_avatar text default 'S',
+  student_avatar_image text,
+  student_nisn text default '-',
+  category text not null check (
+    category in ('kanji', 'cerdas_cermat', 'kikikakitori', 'rodoku', 'seiyu', 'shodou')
+  ),
+  category_label text not null,
+  type text not null check (type in ('audio', 'photo', 'quiz')),
+  title text not null,
+  score numeric(5,2) check (score is null or (score >= 0 and score <= 100)),
+  duration text,
+  audio_data_url text,
+  image_data_url text,
+  checklist_summary text,
+  status text not null default 'pending' check (status in ('pending', 'verified', 'revision')),
+  sensei_feedback text,
+  reviewed_by text,
+  reviewed_at timestamptz,
+  submitted_at timestamptz not null default now()
 );
 
-DROP POLICY IF EXISTS "Sensei can manage practice sets" ON public.practice_sets;
-CREATE POLICY "Sensei can manage practice sets" 
-ON public.practice_sets ALL TO authenticated USING (
-    EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'sensei')
+create table if not exists public.sensei_notifications (
+  id text primary key default ('notif-' || extract(epoch from now())::bigint::text || '-' || substr(md5(random()::text), 1, 6)),
+  student_id uuid not null references public.profiles(id) on delete cascade,
+  sensei_name text not null,
+  category text not null check (
+    category in ('kanji', 'cerdas_cermat', 'kikikakitori', 'rodoku', 'seiyu', 'shodou')
+  ),
+  category_label text not null,
+  submission_title text not null,
+  status text not null check (status in ('verified', 'revision', 'note')),
+  message text not null,
+  is_read boolean not null default false,
+  created_at timestamptz not null default now()
 );
 
--- Questions
-DROP POLICY IF EXISTS "Questions viewable with practice set" ON public.questions;
-CREATE POLICY "Questions viewable with practice set" 
-ON public.questions FOR SELECT TO authenticated USING (
-    EXISTS (
-        SELECT 1 FROM public.practice_sets ps 
-        WHERE ps.id = questions.set_id AND (ps.is_published = true OR EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'sensei'))
+create table if not exists public.activity_feed (
+  id text primary key default ('act-' || extract(epoch from now())::bigint::text || '-' || substr(md5(random()::text), 1, 6)),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  user_name text not null,
+  user_avatar text,
+  category text not null check (
+    category in ('kanji', 'cerdas_cermat', 'kikikakitori', 'rodoku', 'seiyu', 'shodou')
+  ),
+  title text not null,
+  score numeric(5,2),
+  type text not null check (type in ('quiz_completed', 'practice_opened', 'voice_practiced')),
+  timestamp timestamptz not null default now()
+);
+
+create table if not exists public.student_notes (
+  student_id uuid primary key references public.profiles(id) on delete cascade,
+  note text not null default '',
+  updated_by uuid references public.profiles(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+
+-- Indexes for fast queries
+create index if not exists idx_results_user on public.practice_results(user_id, completed_at desc);
+create index if not exists idx_submissions_student on public.student_submissions(student_id, submitted_at desc);
+create index if not exists idx_submissions_status on public.student_submissions(status, submitted_at desc);
+create index if not exists idx_notifications_student on public.sensei_notifications(student_id, is_read, created_at desc);
+create index if not exists idx_activity_timestamp on public.activity_feed(timestamp desc);
+
+-- 3. SECURITY HELPERS & ANTI-PRIVILEGE-ESCALATION TRIGGERS
+-- ----------------------------------------------------------------------------
+create or replace function public.is_sensei()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and role = 'sensei'
+  );
+$$;
+
+-- Prevent students from escalating their own role or changing their verified NISN/email
+create or replace function public.prevent_profile_privilege_escalation()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_sensei() and auth.uid() is not null then
+    if new.role is distinct from old.role then
+      raise exception 'Forbidden: tidak diizinkan mengubah role akun.';
+    end if;
+    if new.nisn is distinct from old.nisn then
+      raise exception 'Forbidden: NISN hanya dapat diubah oleh Sensei/Admin.';
+    end if;
+    if new.email is distinct from old.email then
+      raise exception 'Forbidden: Email akun hanya dapat diubah oleh Sensei/Admin.';
+    end if;
+  end if;
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_prevent_profile_escalation on public.profiles;
+create trigger trg_prevent_profile_escalation
+  before update on public.profiles
+  for each row execute function public.prevent_profile_privilege_escalation();
+
+-- Auto-create profile row when a new Auth user is created
+create or replace function public.handle_new_auth_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.profiles (id, email, full_name, role, nisn, avatar_url)
+  values (
+    new.id,
+    new.email,
+    coalesce(new.raw_user_meta_data->>'full_name', split_part(new.email, '@', 1)),
+    coalesce(new.raw_user_meta_data->>'role', 'siswa'),
+    new.raw_user_meta_data->>'nisn',
+    upper(substr(coalesce(new.raw_user_meta_data->>'full_name', new.email), 1, 1))
+  )
+  on conflict (id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_auth_user();
+
+-- 4. ROW LEVEL SECURITY (RLS) POLICIES
+-- ----------------------------------------------------------------------------
+alter table public.profiles enable row level security;
+alter table public.practice_sets enable row level security;
+alter table public.questions enable row level security;
+alter table public.practice_results enable row level security;
+alter table public.student_submissions enable row level security;
+alter table public.sensei_notifications enable row level security;
+alter table public.activity_feed enable row level security;
+alter table public.student_notes enable row level security;
+
+-- PROFILES
+drop policy if exists "profiles_select_self_or_sensei" on public.profiles;
+create policy "profiles_select_self_or_sensei" on public.profiles
+  for select to authenticated
+  using (id = auth.uid() or public.is_sensei());
+
+drop policy if exists "profiles_update_self_or_sensei" on public.profiles;
+create policy "profiles_update_self_or_sensei" on public.profiles
+  for update to authenticated
+  using (id = auth.uid() or public.is_sensei())
+  with check (id = auth.uid() or public.is_sensei());
+
+-- PRACTICE SETS
+drop policy if exists "practice_sets_read" on public.practice_sets;
+create policy "practice_sets_read" on public.practice_sets
+  for select to authenticated
+  using (is_published = true or public.is_sensei());
+
+drop policy if exists "practice_sets_sensei_write" on public.practice_sets;
+create policy "practice_sets_sensei_write" on public.practice_sets
+  for all to authenticated
+  using (public.is_sensei())
+  with check (public.is_sensei());
+
+-- QUESTIONS
+drop policy if exists "questions_read" on public.questions;
+create policy "questions_read" on public.questions
+  for select to authenticated
+  using (
+    public.is_sensei() or exists (
+      select 1 from public.practice_sets ps
+      where ps.id = questions.set_id and ps.is_published = true
     )
-);
+  );
 
-DROP POLICY IF EXISTS "Sensei can manage questions" ON public.questions;
-CREATE POLICY "Sensei can manage questions" 
-ON public.questions ALL TO authenticated USING (
-    EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'sensei')
-);
+drop policy if exists "questions_sensei_write" on public.questions;
+create policy "questions_sensei_write" on public.questions
+  for all to authenticated
+  using (public.is_sensei())
+  with check (public.is_sensei());
 
--- Practice Results
-DROP POLICY IF EXISTS "Siswa can view own results" ON public.practice_results;
-CREATE POLICY "Siswa can view own results" 
-ON public.practice_results FOR SELECT TO authenticated USING (user_id = auth.uid());
+-- PRACTICE RESULTS (Immutable for students; Sensei can view all)
+drop policy if exists "results_select_own_or_sensei" on public.practice_results;
+create policy "results_select_own_or_sensei" on public.practice_results
+  for select to authenticated
+  using (user_id = auth.uid() or public.is_sensei());
 
-DROP POLICY IF EXISTS "Siswa can insert own results" ON public.practice_results;
-CREATE POLICY "Siswa can insert own results" 
-ON public.practice_results FOR INSERT TO authenticated WITH CHECK (user_id = auth.uid());
+drop policy if exists "results_insert_own" on public.practice_results;
+create policy "results_insert_own" on public.practice_results
+  for insert to authenticated
+  with check (user_id = auth.uid());
 
-DROP POLICY IF EXISTS "Sensei can view all results" ON public.practice_results;
-CREATE POLICY "Sensei can view all results" 
-ON public.practice_results FOR SELECT TO authenticated USING (
-    EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'sensei')
-);
+-- STUDENT SUBMISSIONS (Students can only submit pending; only Sensei can verify/review)
+drop policy if exists "submissions_select_own_or_sensei" on public.student_submissions;
+create policy "submissions_select_own_or_sensei" on public.student_submissions
+  for select to authenticated
+  using (student_id = auth.uid() or public.is_sensei());
 
--- 8. HELPER VIEWS FOR SENSEI ANALYTICS
-CREATE OR REPLACE VIEW public.student_analytics_summary AS
-SELECT 
-    p.id AS user_id,
-    p.full_name,
-    p.nisn,
-    p.avatar_url,
-    COUNT(pr.id) AS total_sessions_completed,
-    AVG(pr.score) FILTER (WHERE pr.score IS NOT NULL) AS average_score,
-    MAX(pr.completed_at) AS last_active_at,
-    (
-        SELECT category FROM public.practice_results 
-        WHERE user_id = p.id 
-        GROUP BY category 
-        ORDER BY count(*) DESC 
-        LIMIT 1
-    ) AS primary_focus_category,
-    CASE 
-        WHEN AVG(pr.score) >= 80 THEN 'Siap Lomba'
-        WHEN AVG(pr.score) >= 65 THEN 'Berkembang'
-        ELSE 'Butuh Bimbingan'
-    END AS readiness_status
-FROM public.profiles p
-LEFT JOIN public.practice_results pr ON pr.user_id = p.id
-WHERE p.role = 'siswa'
-GROUP BY p.id, p.full_name, p.nisn, p.avatar_url;
+drop policy if exists "submissions_insert_own" on public.student_submissions;
+create policy "submissions_insert_own" on public.student_submissions
+  for insert to authenticated
+  with check (student_id = auth.uid() and status = 'pending');
+
+drop policy if exists "submissions_sensei_review" on public.student_submissions;
+create policy "submissions_sensei_review" on public.student_submissions
+  for update to authenticated
+  using (public.is_sensei())
+  with check (public.is_sensei());
+
+-- SENSEI NOTIFICATIONS (Only Sensei creates; Student reads & marks read own)
+drop policy if exists "notifications_select_own_or_sensei" on public.sensei_notifications;
+create policy "notifications_select_own_or_sensei" on public.sensei_notifications
+  for select to authenticated
+  using (student_id = auth.uid() or public.is_sensei());
+
+drop policy if exists "notifications_sensei_insert" on public.sensei_notifications;
+create policy "notifications_sensei_insert" on public.sensei_notifications
+  for insert to authenticated
+  with check (public.is_sensei());
+
+drop policy if exists "notifications_student_mark_read" on public.sensei_notifications;
+create policy "notifications_student_mark_read" on public.sensei_notifications
+  for update to authenticated
+  using (student_id = auth.uid() or public.is_sensei())
+  with check (student_id = auth.uid() or public.is_sensei());
+
+-- ACTIVITY FEED
+drop policy if exists "activity_select_own_or_sensei" on public.activity_feed;
+create policy "activity_select_own_or_sensei" on public.activity_feed
+  for select to authenticated
+  using (user_id = auth.uid() or public.is_sensei());
+
+drop policy if exists "activity_insert_self" on public.activity_feed;
+create policy "activity_insert_self" on public.activity_feed
+  for insert to authenticated
+  with check (user_id = auth.uid());
+
+-- STUDENT NOTES (Sensei manages coaching notes)
+drop policy if exists "notes_sensei_all" on public.student_notes;
+create policy "notes_sensei_all" on public.student_notes
+  for all to authenticated
+  using (public.is_sensei())
+  with check (public.is_sensei());
+
+-- 5. STORAGE BUCKETS & POLICIES (Max 2MB avatars, Max 5MB audio/shodou)
+-- ----------------------------------------------------------------------------
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values
+  ('avatars', 'avatars', true, 2097152, array['image/jpeg', 'image/png', 'image/webp']),
+  ('submissions', 'submissions', false, 5242880, array['audio/webm', 'audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav', 'image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do nothing;
+
+drop policy if exists "avatars_public_read" on storage.objects;
+create policy "avatars_public_read" on storage.objects
+  for select using (bucket_id = 'avatars');
+
+drop policy if exists "avatars_user_upload_own_folder" on storage.objects;
+create policy "avatars_user_upload_own_folder" on storage.objects
+  for insert to authenticated
+  with check (
+    bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "avatars_user_update_own_folder" on storage.objects;
+create policy "avatars_user_update_own_folder" on storage.objects
+  for update to authenticated
+  using (
+    bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "submissions_upload_own_folder" on storage.objects;
+create policy "submissions_upload_own_folder" on storage.objects
+  for insert to authenticated
+  with check (
+    bucket_id = 'submissions' and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "submissions_read_own_or_sensei" on storage.objects;
+create policy "submissions_read_own_or_sensei" on storage.objects
+  for select to authenticated
+  using (
+    bucket_id = 'submissions' and (
+      (storage.foldername(name))[1] = auth.uid()::text or public.is_sensei()
+    )
+  );
+
+-- 6. REALTIME PUBLICATION (Live Siswa <-> Sensei Sync)
+-- ----------------------------------------------------------------------------
+do $$
+begin
+  alter publication supabase_realtime add table public.student_submissions;
+exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter publication supabase_realtime add table public.sensei_notifications;
+exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter publication supabase_realtime add table public.practice_results;
+exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter publication supabase_realtime add table public.activity_feed;
+exception when duplicate_object then null;
+end $$;
