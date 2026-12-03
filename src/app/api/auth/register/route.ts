@@ -122,6 +122,7 @@ export async function POST(request: NextRequest) {
       email,
       password,
       options: {
+        emailRedirectTo: `${request.nextUrl.origin}/login`,
         data: {
           full_name: fullName,
           role,
@@ -136,13 +137,24 @@ export async function POST(request: NextRequest) {
       const msg = error.message.toLowerCase();
       if (msg.includes('already registered') || msg.includes('already exists')) {
         return NextResponse.json(
-          { ok: false, error: 'Email ini sudah terdaftar. Silakan masuk dengan akun Anda.' },
+          { ok: false, error: 'Email ini sudah terdaftar. Gunakan email lain atau langsung masuk.' },
           { status: 409 }
         );
       }
       return NextResponse.json(
         { ok: false, error: error.message || 'Gagal membuat akun baru.' },
         { status: 400 }
+      );
+    }
+
+    // Detect Supabase silent repeated signup (existing email returns 200 with empty identities[])
+    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `Email "${email}" sudah terdaftar sebelumnya di akun lain. Gunakan alamat email baru untuk mendaftar akun ini, atau langsung masuk lewat tab Masuk.`,
+        },
+        { status: 409 }
       );
     }
 

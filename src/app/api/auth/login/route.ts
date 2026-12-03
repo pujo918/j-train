@@ -125,6 +125,17 @@ export async function POST(request: NextRequest) {
     });
 
     if (authErr || !authData.user) {
+      const errMsg = (authErr?.message || '').toLowerCase();
+      if (errMsg.includes('email not confirmed')) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              'Email akun Anda belum diverifikasi. Silakan buka kotak masuk (atau folder Spam) email Anda dan klik tautan verifikasi terlebih dahulu.',
+          },
+          { status: 401 }
+        );
+      }
       return NextResponse.json(
         { ok: false, error: 'Kredensial tidak valid. Periksa kembali NISN/Email dan kata sandi Anda.' },
         { status: 401 }
