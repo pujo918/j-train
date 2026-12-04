@@ -1,12 +1,23 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { Volume2, VolumeX, SkipForward } from 'lucide-react';
 
 export const IntroSplashOverlay: React.FC = () => {
+  const pathname = usePathname();
+  const isPanduanRoute = pathname?.startsWith('/panduan');
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [phase, setPhase] = useState<'playing' | 'fading' | 'done'>('playing');
+  const [phase, setPhase] = useState<'playing' | 'fading' | 'done'>(
+    isPanduanRoute ? 'done' : 'playing'
+  );
   const [isMuted, setIsMuted] = useState(false);
+
+  useEffect(() => {
+    if (isPanduanRoute) {
+      setPhase('done');
+    }
+  }, [isPanduanRoute]);
 
   const finishIntro = () => {
     setPhase((prev) => {
@@ -25,6 +36,7 @@ export const IntroSplashOverlay: React.FC = () => {
   }, [phase]);
 
   useEffect(() => {
+    if (isPanduanRoute) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 

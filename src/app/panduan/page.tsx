@@ -16,6 +16,10 @@ import {
   X,
   ExternalLink,
   BookOpen,
+  ZoomIn,
+  ZoomOut,
+  FileText,
+  Columns2,
 } from 'lucide-react';
 import { PageFlip } from 'page-flip';
 
@@ -23,7 +27,7 @@ const TOTAL_PAGES = 22;
 
 const PAGE_IMAGES = Array.from({ length: TOTAL_PAGES }, (_, i) => {
   const num = String(i + 1).padStart(2, '0');
-  return `/panduan-pages/page-${num}.jpg`;
+  return `/panduan-pages/page-${num}.jpg?v=2`;
 });
 
 const TOC_CHAPTERS = [
@@ -88,6 +92,8 @@ export default function PanduanFlipbookPage() {
 
   const [currentPage, setCurrentPage] = useState(1); // 1-based
   const [isPortrait, setIsPortrait] = useState(false);
+  const [singlePageMode, setSinglePageMode] = useState(false);
+  const [zoom, setZoom] = useState(1);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isTocOpen, setIsTocOpen] = useState(false);
@@ -95,6 +101,8 @@ export default function PanduanFlipbookPage() {
 
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
+  const currentPageRef = useRef(currentPage);
+  currentPageRef.current = currentPage;
 
   // Initialize & responsively size StPageFlip
   useEffect(() => {
@@ -102,7 +110,7 @@ export default function PanduanFlipbookPage() {
     const stage = stageRef.current;
     if (!container || !stage) return;
 
-    const initBook = () => {
+    const initBook = (restorePageIdx = 0) => {
       if (flipRef.current) {
         try {
           flipRef.current.destroy();
@@ -116,19 +124,20 @@ export default function PanduanFlipbookPage() {
       const stageW = stage.clientWidth;
       const stageH = stage.clientHeight;
       const mobile = stageW < 768;
-      setIsPortrait(mobile);
+      const useSingle = mobile || singlePageMode;
+      setIsPortrait(useSingle);
 
       // A4 aspect ratio: 794 / 1123 = 0.707
       const ratio = 794 / 1123;
-      const padX = mobile ? 24 : 110;
-      const padY = 24;
+      const padX = mobile ? 14 : useSingle ? 80 : 72;
+      const padY = 14;
       const availW = Math.max(260, stageW - padX);
       const availH = Math.max(360, stageH - padY);
 
       let pageH = availH;
       let pageW = Math.round(pageH * ratio);
 
-      if (mobile) {
+      if (useSingle) {
         if (pageW > availW) {
           pageW = availW;
           pageH = Math.round(pageW / ratio);
@@ -172,12 +181,12 @@ export default function PanduanFlipbookPage() {
         height: pageH,
         size: 'fixed',
         minWidth: 240,
-        maxWidth: 720,
+        maxWidth: 900,
         minHeight: 340,
-        maxHeight: 1020,
+        maxHeight: 1200,
         drawShadow: true,
         flippingTime: 650,
-        usePortrait: mobile,
+        usePortrait: useSingle,
         startZIndex: 0,
         autoSize: false,
         maxShadowOpacity: 0.48,
@@ -195,25 +204,26 @@ export default function PanduanFlipbookPage() {
 
       flipRef.current = pf;
       setIsReady(true);
+
+      if (restorePageIdx > 0) {
+        setTimeout(() => {
+          try {
+            pf.turnToPage(restorePageIdx);
+          } catch {
+            // ignore
+          }
+        }, 80);
+      }
     };
 
-    initBook();
+    initBook(Math.max(0, currentPageRef.current - 1));
 
     let resizeTimer: ReturnType<typeof setTimeout>;
     const handleResize = () => {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
         const savedPage = flipRef.current ? flipRef.current.getCurrentPageIndex() : 0;
-        initBook();
-        if (savedPage > 0 && flipRef.current) {
-          setTimeout(() => {
-            try {
-              flipRef.current?.turnToPage(savedPage);
-            } catch {
-              // ignore
-            }
-          }, 80);
-        }
+        initBook(savedPage);
       }, 260);
     };
 
@@ -230,7 +240,7 @@ export default function PanduanFlipbookPage() {
         flipRef.current = null;
       }
     };
-  }, []);
+  }, [singlePageMode]);
 
   const flipPrev = useCallback(() => {
     flipRef.current?.flipPrev();
@@ -310,6 +320,66 @@ export default function PanduanFlipbookPage() {
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Zoom Controls */}
+          <div className="flex items-center rounded-lg bg-white/10 p-0.5">
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.max(1, Number((z - 0.25).toFixed(2))))}
+              disabled={zoom <= 1}
+              className="w-7 h-7 rounded-md hover:bg-white/15 disabled:opacity-35 text-white flex items-center justify-center transition-colors"
+              aria-label="Perkecil halaman"
+              title="Perkecil (Zoom Out)"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom(1)}
+              className="px-1.5 h-7 text-[11px] font-bold text-[#fde68a] hover:bg-white/10 rounded-md min-w-[44px] text-center"
+              title="Reset ukuran ke 100%"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.min(2, Number((z + 0.25).toFixed(2))))}
+              disabled={zoom >= 2}
+              className="w-7 h-7 rounded-md hover:bg-white/15 disabled:opacity-35 text-white flex items-center justify-center transition-colors"
+              aria-label="Perbesar halaman"
+              title="Perbesar (Zoom In)"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* 1-Page / 2-Page Spread Toggle (Desktop) */}
+          <button
+            type="button"
+            onClick={() => setSinglePageMode((m) => !m)}
+            className={`hidden md:flex px-2.5 py-1.5 rounded-lg text-xs font-bold items-center gap-1.5 transition-colors ${
+              singlePageMode
+                ? 'bg-[#B91C1C] text-white'
+                : 'bg-white/10 hover:bg-white/20 text-white'
+            }`}
+            title={
+              singlePageMode
+                ? 'Beralih ke tampilan 2 halaman terbuka'
+                : 'Perbesar dengan tampilan 1 halaman penuh'
+            }
+          >
+            {singlePageMode ? (
+              <>
+                <Columns2 className="w-3.5 h-3.5" />
+                <span>2 Hal</span>
+              </>
+            ) : (
+              <>
+                <FileText className="w-3.5 h-3.5" />
+                <span>1 Hal (Besar)</span>
+              </>
+            )}
+          </button>
+
           <button
             type="button"
             onClick={() => setIsTocOpen(true)}
@@ -367,7 +437,9 @@ export default function PanduanFlipbookPage() {
       {/* MAIN 3D FLIPBOOK STAGE */}
       <main
         ref={stageRef}
-        className="relative z-10 flex-1 flex items-center justify-center overflow-hidden px-2 py-3"
+        className={`relative z-10 flex-1 flex justify-center px-2 py-2 ${
+          zoom > 1 ? 'overflow-auto items-start' : 'overflow-hidden items-center'
+        }`}
       >
         {/* Left Edge Button */}
         <button
@@ -375,7 +447,7 @@ export default function PanduanFlipbookPage() {
           onClick={flipPrev}
           disabled={currentPage <= 1}
           aria-label="Halaman sebelumnya"
-          className="hidden sm:flex absolute left-3 lg:left-6 z-20 w-11 h-11 rounded-full bg-white/10 hover:bg-[#B91C1C] disabled:opacity-25 disabled:hover:bg-white/10 text-white items-center justify-center backdrop-blur-md border border-white/15 transition-all shadow-lg"
+          className="hidden sm:flex fixed left-3 lg:left-6 top-1/2 -translate-y-1/2 z-30 w-11 h-11 rounded-full bg-white/10 hover:bg-[#B91C1C] disabled:opacity-25 disabled:hover:bg-white/10 text-white items-center justify-center backdrop-blur-md border border-white/15 transition-all shadow-lg"
         >
           <ChevronLeft className="w-5 h-5" />
         </button>
@@ -383,6 +455,12 @@ export default function PanduanFlipbookPage() {
         {/* Book Mount Container */}
         <div
           ref={bookContainerRef}
+          style={{
+            transform: `scale(${zoom})`,
+            transformOrigin: zoom > 1 ? 'top center' : 'center center',
+            transition: 'transform 180ms ease-out',
+            paddingBottom: zoom > 1 ? `${Math.round((zoom - 1) * 520)}px` : undefined,
+          }}
           className={`flex items-center justify-center transition-opacity duration-300 ${
             isReady ? 'opacity-100' : 'opacity-0'
           }`}
@@ -394,7 +472,7 @@ export default function PanduanFlipbookPage() {
           onClick={flipNext}
           disabled={currentPage >= TOTAL_PAGES}
           aria-label="Halaman berikutnya"
-          className="hidden sm:flex absolute right-3 lg:right-6 z-20 w-11 h-11 rounded-full bg-white/10 hover:bg-[#B91C1C] disabled:opacity-25 disabled:hover:bg-white/10 text-white items-center justify-center backdrop-blur-md border border-white/15 transition-all shadow-lg"
+          className="hidden sm:flex fixed right-3 lg:right-6 top-1/2 -translate-y-1/2 z-30 w-11 h-11 rounded-full bg-white/10 hover:bg-[#B91C1C] disabled:opacity-25 disabled:hover:bg-white/10 text-white items-center justify-center backdrop-blur-md border border-white/15 transition-all shadow-lg"
         >
           <ChevronRight className="w-5 h-5" />
         </button>
