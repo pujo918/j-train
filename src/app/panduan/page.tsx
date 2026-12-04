@@ -27,7 +27,7 @@ const TOTAL_PAGES = 22;
 
 const PAGE_IMAGES = Array.from({ length: TOTAL_PAGES }, (_, i) => {
   const num = String(i + 1).padStart(2, '0');
-  return `/panduan-pages/page-${num}.jpg?v=2`;
+  return `/panduan-pages/page-${num}.jpg?v=3`;
 });
 
 const TOC_CHAPTERS = [
