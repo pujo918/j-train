@@ -256,6 +256,7 @@ function ModulFlipbookInner() {
   const [zoom, setZoom] = useState(1);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [zenMode, setZenMode] = useState(false);
   const [isTocOpen, setIsTocOpen] = useState(false);
   const [isReady, setIsReady] = useState(false);
 
@@ -410,7 +411,7 @@ function ModulFlipbookInner() {
         flipRef.current = null;
       }
     };
-  }, [singlePageMode]);
+  }, [singlePageMode, zenMode]);
 
   const flipPrev = useCallback(() => {
     flipRef.current?.flipPrev();
@@ -431,23 +432,39 @@ function ModulFlipbookInner() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'ArrowRight') flipNext();
       else if (e.key === 'ArrowLeft') flipPrev();
-      else if (e.key === 'Escape') setIsTocOpen(false);
+      else if (e.key === 'Escape') {
+        setIsTocOpen(false);
+        setZenMode(false);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [flipNext, flipPrev]);
 
   useEffect(() => {
-    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const onFsChange = () => {
+      const active = Boolean(document.fullscreenElement);
+      setIsFullscreen(active);
+      if (!active) setZenMode(false);
+    };
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
   const toggleFullscreen = () => {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.().catch(() => {});
+    const nextZen = !zenMode && !isFullscreen;
+    if (nextZen) {
+      setZenMode(true);
+      if (document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {
+          // iOS Safari fallback: zenMode alone hides top/bottom chrome for true fullscreen reading
+        });
+      }
     } else {
-      document.exitFullscreen?.().catch(() => {});
+      setZenMode(false);
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
     }
   };
 
@@ -477,173 +494,171 @@ function ModulFlipbookInner() {
         }}
       />
 
-      {/* TOP BAR */}
-      <header className="relative z-20 h-13 px-3 sm:px-5 flex items-center justify-between border-b border-white/10 bg-[#0f0c0a]/90 backdrop-blur-md">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-[#B91C1C] text-white flex items-center justify-center shrink-0 shadow-md">
-            <BookOpen className="w-4 h-4" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-xs sm:text-sm font-extrabold tracking-tight text-white truncate">
-              Modul Pembelajaran J-TRAIN (JLPT N5–N4)
-            </h1>
-            <p className="text-[10px] sm:text-[11px] text-[#c7bdb1] truncate">
-              {activeChapter
-                ? `${activeChapter.tag}: ${activeChapter.title}`
-                : 'MAN 1 Pasuruan • Buku Modul Digital Interaktif'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {/* Zoom Controls */}
-          <div className="flex items-center rounded-lg bg-white/10 p-0.5">
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.max(1, Number((z - 0.25).toFixed(2))))}
-              disabled={zoom <= 1}
-              className="w-7 h-7 rounded-md hover:bg-white/15 disabled:opacity-35 text-white flex items-center justify-center transition-colors"
-              aria-label="Perkecil halaman"
-              title="Perkecil (Zoom Out)"
-            >
-              <ZoomOut className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom(1)}
-              className="px-1.5 h-7 text-[11px] font-bold text-[#fde68a] hover:bg-white/10 rounded-md min-w-[42px] text-center"
-              title="Reset ukuran ke 100%"
-            >
-              {Math.round(zoom * 100)}%
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(2, Number((z + 0.25).toFixed(2))))}
-              disabled={zoom >= 2}
-              className="w-7 h-7 rounded-md hover:bg-white/15 disabled:opacity-35 text-white flex items-center justify-center transition-colors"
-              aria-label="Perbesar halaman"
-              title="Perbesar (Zoom In)"
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
+      {/* TOP BAR (Hidden in Fullscreen/Zen reading mode) */}
+      {!zenMode && (
+        <header className="relative z-20 h-13 px-2.5 sm:px-5 flex items-center justify-between gap-2 border-b border-white/10 bg-[#0f0c0a]/90 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-[#B91C1C] text-white flex items-center justify-center shrink-0 shadow-md">
+              <BookOpen className="w-4 h-4" />
+            </div>
+            <div className="hidden sm:block min-w-0">
+              <h1 className="text-sm font-extrabold tracking-tight text-white truncate">
+                Modul Pembelajaran J-TRAIN (JLPT N5–N4)
+              </h1>
+              <p className="text-[11px] text-[#c7bdb1] truncate">
+                {activeChapter
+                  ? `${activeChapter.tag}: ${activeChapter.title}`
+                  : 'MAN 1 Pasuruan • Buku Modul Digital Interaktif'}
+              </p>
+            </div>
           </div>
 
-          {/* 1-Page / 2-Page Toggle (Desktop) */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Zoom Controls */}
+            <div className="flex items-center rounded-lg bg-white/10 p-0.5">
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(1, Number((z - 0.25).toFixed(2))))}
+                disabled={zoom <= 1}
+                className="w-7 h-7 rounded-md hover:bg-white/15 disabled:opacity-35 text-white flex items-center justify-center transition-colors"
+                aria-label="Perkecil halaman"
+                title="Perkecil (Zoom Out)"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(1)}
+                className="px-1.5 h-7 text-[11px] font-bold text-[#fde68a] hover:bg-white/10 rounded-md min-w-[40px] text-center"
+                title="Reset ukuran ke 100%"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(2, Number((z + 0.25).toFixed(2))))}
+                disabled={zoom >= 2}
+                className="w-7 h-7 rounded-md hover:bg-white/15 disabled:opacity-35 text-white flex items-center justify-center transition-colors"
+                aria-label="Perbesar halaman"
+                title="Perbesar (Zoom In)"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* 1-Page / 2-Page Toggle (Desktop) */}
+            <button
+              type="button"
+              onClick={() => setSinglePageMode((m) => !m)}
+              className={`hidden md:flex px-2.5 py-1.5 rounded-lg text-xs font-bold items-center gap-1.5 transition-colors ${
+                singlePageMode
+                  ? 'bg-[#B91C1C] text-white'
+                  : 'bg-white/10 hover:bg-white/20 text-white'
+              }`}
+              title={
+                singlePageMode
+                  ? 'Beralih ke tampilan 2 halaman terbuka'
+                  : 'Perbesar dengan tampilan 1 halaman penuh'
+              }
+            >
+              {singlePageMode ? (
+                <>
+                  <Columns2 className="w-3.5 h-3.5" />
+                  <span>2 Hal</span>
+                </>
+              ) : (
+                <>
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>1 Hal</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsTocOpen(true)}
+              className="h-8 px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
+              title="Buka Daftar Isi"
+            >
+              <List className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Daftar Isi</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSoundEnabled((s) => !s)}
+              className={`hidden sm:flex w-8 h-8 rounded-lg items-center justify-center transition-colors ${
+                soundEnabled
+                  ? 'bg-white/12 hover:bg-white/20 text-[#fde68a]'
+                  : 'bg-white/5 hover:bg-white/15 text-white/50'
+              }`}
+              aria-label="Suara balik halaman"
+              title={soundEnabled ? 'Matikan suara halaman' : 'Aktifkan suara halaman'}
+            >
+              {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            </button>
+
+            {/* Download PDF — Always visible on Mobile & Desktop */}
+            <a
+              href="/docs/Modul_Pembelajaran_Lengkap_J-TRAIN_N5_N4.pdf"
+              download="Modul_Pembelajaran_Lengkap_J-TRAIN_N5_N4.pdf"
+              className="h-8 px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
+              aria-label="Unduh PDF Modul"
+              title="Unduh PDF Modul Lengkap (56 Halaman)"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Unduh PDF</span>
+            </a>
+
+            {/* Fullscreen / Zen Mode — Always visible on Mobile & Desktop */}
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
+              aria-label="Layar penuh"
+              title={isFullscreen || zenMode ? 'Keluar layar penuh' : 'Mode Layar Penuh'}
+            >
+              {isFullscreen || zenMode ? (
+                <Minimize2 className="w-4 h-4" />
+              ) : (
+                <Maximize2 className="w-4 h-4" />
+              )}
+            </button>
+
+            <Link
+              href={activeChapter ? activeChapter.practiceHref : '/siswa'}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#B91C1C] hover:bg-[#991B1B] text-white text-xs font-bold shadow-sm transition-colors"
+            >
+              <span>{activeChapter ? activeChapter.practiceLabel : 'Portal J-TRAIN'}</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+        </header>
+      )}
+
+      {/* Floating Exit Fullscreen Pill (Visible in Fullscreen/Zen Mode on Mobile & Desktop) */}
+      {zenMode && (
+        <div className="fixed top-3 right-3 z-40 flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setSinglePageMode((m) => !m)}
-            className={`hidden md:flex px-2.5 py-1.5 rounded-lg text-xs font-bold items-center gap-1.5 transition-colors ${
-              singlePageMode
-                ? 'bg-[#B91C1C] text-white'
-                : 'bg-white/10 hover:bg-white/20 text-white'
-            }`}
-            title={
-              singlePageMode
-                ? 'Beralih ke tampilan 2 halaman terbuka'
-                : 'Perbesar dengan tampilan 1 halaman penuh'
-            }
+            onClick={() => setZoom((z) => (z >= 1.5 ? 1 : Number((z + 0.25).toFixed(2))))}
+            className="h-9 px-2.5 rounded-full bg-black/70 hover:bg-black/85 text-[#fde68a] border border-white/15 backdrop-blur-md text-xs font-bold flex items-center gap-1 shadow-lg"
+            title="Perbesar / Reset Zoom"
           >
-            {singlePageMode ? (
-              <>
-                <Columns2 className="w-3.5 h-3.5" />
-                <span>2 Hal</span>
-              </>
-            ) : (
-              <>
-                <FileText className="w-3.5 h-3.5" />
-                <span>1 Hal</span>
-              </>
-            )}
+            <ZoomIn className="w-3.5 h-3.5" />
+            <span>{Math.round(zoom * 100)}%</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => setIsTocOpen(true)}
-            className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
-            title="Buka Daftar Isi"
-          >
-            <List className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Daftar Isi</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSoundEnabled((s) => !s)}
-            className={`hidden sm:flex w-8 h-8 rounded-lg items-center justify-center transition-colors ${
-              soundEnabled
-                ? 'bg-white/12 hover:bg-white/20 text-[#fde68a]'
-                : 'bg-white/5 hover:bg-white/15 text-white/50'
-            }`}
-            aria-label="Suara balik halaman"
-            title={soundEnabled ? 'Matikan suara halaman' : 'Aktifkan suara halaman'}
-          >
-            {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-          </button>
-
-          <a
-            href="/docs/Modul_Pembelajaran_Lengkap_J-TRAIN_N5_N4.pdf"
-            download="Modul_Pembelajaran_Lengkap_J-TRAIN_N5_N4.pdf"
-            className="hidden lg:flex px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold items-center gap-1.5 transition-colors"
-            title="Unduh PDF Modul Lengkap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>PDF</span>
-          </a>
-
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="hidden sm:flex w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white items-center justify-center transition-colors"
-            aria-label="Layar penuh"
-            title={isFullscreen ? 'Keluar layar penuh' : 'Layar penuh'}
+            className="h-9 px-3 rounded-full bg-[#B91C1C]/90 hover:bg-[#991B1B] text-white border border-white/15 backdrop-blur-md text-xs font-bold flex items-center gap-1.5 shadow-lg"
+            aria-label="Keluar layar penuh"
           >
-            {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            <Minimize2 className="w-3.5 h-3.5" />
+            <span>Keluar</span>
           </button>
-
-          <Link
-            href={activeChapter ? activeChapter.practiceHref : '/siswa'}
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#B91C1C] hover:bg-[#991B1B] text-white text-xs font-bold shadow-sm transition-colors"
-          >
-            <span>{activeChapter ? activeChapter.practiceLabel : 'Portal J-TRAIN'}</span>
-            <ExternalLink className="w-3.5 h-3.5" />
-          </Link>
         </div>
-      </header>
-
-      {/* QUICK CHAPTER JUMP STRIP (Playable on Laptop & Mobile Swipeable) */}
-      <nav
-        aria-label="Navigasi cepat bab modul"
-        className="relative z-20 px-2.5 sm:px-5 py-1.5 border-b border-white/8 bg-[#15110f]/90 flex items-center gap-1.5 overflow-x-auto no-scrollbar"
-      >
-        <button
-          type="button"
-          onClick={() => jumpToPage(2)}
-          className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-colors shrink-0 ${
-            currentPage === 2
-              ? 'bg-[#B91C1C] text-white'
-              : 'bg-white/8 hover:bg-white/16 text-[#e7ded1]'
-          }`}
-        >
-          Daftar Isi
-        </button>
-        {CHAPTERS.map((chap) => {
-          const isActive = activeChapter?.slug === chap.slug;
-          return (
-            <button
-              key={chap.slug}
-              type="button"
-              onClick={() => jumpToPage(chap.startPage)}
-              className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-colors shrink-0 ${
-                isActive
-                  ? 'bg-[#B91C1C] text-white shadow-sm'
-                  : 'bg-white/8 hover:bg-white/16 text-[#e7ded1]'
-              }`}
-            >
-              {chap.tag} • {chap.shortLabel}
-            </button>
-          );
-        })}
-      </nav>
+      )}
 
       {/* MAIN 3D FLIPBOOK STAGE */}
       <main
@@ -689,7 +704,8 @@ function ModulFlipbookInner() {
         </button>
       </main>
 
-      {/* BOTTOM SCRUBBER & PAGE NAVIGATION BAR */}
+      {/* BOTTOM SCRUBBER & PAGE NAVIGATION BAR (Hidden in Fullscreen/Zen Mode) */}
+      {!zenMode && (
       <footer className="relative z-20 h-13 px-3 sm:px-6 flex items-center justify-center gap-2 sm:gap-3 border-t border-white/10 bg-[#0f0c0a]/95 backdrop-blur-md">
         <button
           type="button"
@@ -746,6 +762,7 @@ function ModulFlipbookInner() {
           <ChevronsRight className="w-4 h-4" />
         </button>
       </footer>
+      )}
 
       {/* SLIDE-OUT TABLE OF CONTENTS DRAWER */}
       {isTocOpen && (
