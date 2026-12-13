@@ -249,6 +249,8 @@ function ModulFlipbookInner() {
   const stageRef = useRef<HTMLDivElement>(null);
   const bookContainerRef = useRef<HTMLDivElement>(null);
   const flipRef = useRef<PageFlip | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const isMobileRef = useRef(false);
 
   const [currentPage, setCurrentPage] = useState(initialPage);
   const [isPortrait, setIsPortrait] = useState(false);
@@ -297,6 +299,7 @@ function ModulFlipbookInner() {
       const stageW = stage.clientWidth;
       const stageH = stage.clientHeight;
       const mobile = stageW < 768;
+      isMobileRef.current = mobile;
       const useSingle = mobile || singlePageMode;
       setIsPortrait(useSingle);
 
@@ -363,6 +366,7 @@ function ModulFlipbookInner() {
         maxShadowOpacity: 0.48,
         showCover: true,
         mobileScrollSupport: true,
+        useMouseEvents: !mobile,
       });
 
       pf.loadFromHTML(bookEl.querySelectorAll('.jtrain-modul-page'));
@@ -420,6 +424,52 @@ function ModulFlipbookInner() {
   const flipNext = useCallback(() => {
     flipRef.current?.flipNext();
   }, []);
+
+  // Deterministic mobile swipe & tap handler (fixes StPageFlip portrait left-half accidental prev flip)
+  const handleTouchStart = useCallback(
+    (e: React.TouchEvent<HTMLElement>) => {
+      if (!isMobileRef.current || zoom > 1 || e.touches.length !== 1) {
+        touchStartRef.current = null;
+        return;
+      }
+      const t = e.touches[0];
+      touchStartRef.current = { x: t.clientX, y: t.clientY, time: Date.now() };
+    },
+    [zoom]
+  );
+
+  const handleTouchEnd = useCallback(
+    (e: React.TouchEvent<HTMLElement>) => {
+      if (!isMobileRef.current || zoom > 1 || !touchStartRef.current || e.changedTouches.length !== 1) {
+        touchStartRef.current = null;
+        return;
+      }
+      const start = touchStartRef.current;
+      touchStartRef.current = null;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - start.x;
+      const dy = t.clientY - start.y;
+      const elapsed = Date.now() - start.time;
+
+      // Horizontal swipe: left -> next, right -> prev
+      if (Math.abs(dx) >= 32 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        if (dx < 0) flipNext();
+        else flipPrev();
+        return;
+      }
+
+      // Clean quick tap on book stage: left 32% -> prev, right 68% -> next
+      if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && elapsed < 350) {
+        const targetEl = e.target as HTMLElement | null;
+        if (targetEl?.closest('button, a, input')) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        const relX = (t.clientX - rect.left) / Math.max(1, rect.width);
+        if (relX < 0.32) flipPrev();
+        else flipNext();
+      }
+    },
+    [zoom, flipNext, flipPrev]
+  );
 
   const jumpToPage = useCallback((pageOneBased: number) => {
     const targetIdx = Math.max(0, Math.min(TOTAL_PAGES - 1, pageOneBased - 1));
@@ -663,6 +713,8 @@ function ModulFlipbookInner() {
       {/* MAIN 3D FLIPBOOK STAGE */}
       <main
         ref={stageRef}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
         className={`relative z-10 flex-1 flex justify-center px-2 py-2 ${
           zoom > 1 ? 'overflow-auto items-start' : 'overflow-hidden items-center'
         }`}
