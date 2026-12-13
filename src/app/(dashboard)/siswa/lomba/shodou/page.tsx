@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useAppStore } from '@/lib/data/store';
+import { compressImageToJpeg, uploadSubmissionMedia } from '@/lib/supabase/media';
 import { EmptyState } from '@/components/common/EmptyState';
 import { KANJI_MODELS, KanjiModel } from '@/lib/data/kanjiStrokesData';
 import { 
@@ -88,6 +89,7 @@ export default function ShodouLombaPage() {
 
   // Session Completion State
   const [isCompleted, setIsCompleted] = useState<boolean>(false);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [showToast, setShowToast] = useState<boolean>(false);
 
   // Reset active stroke to 1 when model changes
@@ -242,33 +244,62 @@ export default function ShodouLombaPage() {
     }
   };
 
-  // Handle Session Completion
-  const handleCompleteSession = () => {
-    const checkedCount = Object.values(checklist).filter(Boolean).length;
-    submitPracticeResult({
-      set_id: activeSet.id,
-      category: 'shodou',
-      score: Math.round((checkedCount / 5) * 100),
-      total_questions: 5,
-      correct_answers: checkedCount,
-      time_spent_seconds: 480,
-      set_title: `Shodou 『${currentModel.name}』 (#${currentKanjiNumber})`,
-      type: 'practice_opened',
-    });
+  // Handle Session Completion (Upload real compressed Shodou photo to Supabase Storage -> Sensei Inbox)
+  const handleCompleteSession = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
 
-    setIsCompleted(true);
-    setShowToast(true);
+    try {
+      let persistedImageUrl: string | undefined = undefined;
+      if (uploadedPhoto) {
+        const { blob } = await compressImageToJpeg(uploadedPhoto, 1280, 0.84);
+        const uploaded = await uploadSubmissionMedia({
+          blob,
+          category: 'shodou',
+          ext: 'jpg',
+          contentType: 'image/jpeg',
+        });
+        persistedImageUrl = uploaded.persistedUrl;
+      }
 
-    confetti({
-      particleCount: 100,
-      spread: 75,
-      origin: { y: 0.6 },
-      colors: ['#111827', '#B91C1C', '#D26771', '#FAF7F2'],
-    });
+      const checkedLabels: string[] = [];
+      if (checklist.tome) checkedLabels.push('Tome');
+      if (checklist.hane) checkedLabels.push('Hane');
+      if (checklist.harai) checkedLabels.push('Harai');
+      if (checklist.balance) checkedLabels.push('Balance');
+      if (checklist.rakkan) checkedLabels.push('Rakkan');
+      const checkedCount = checkedLabels.length;
+      const summaryText = `${checkedCount}/5 Kaidah (${checkedLabels.join(', ') || 'Belum diceklis'}) • ${sheetCount} Lembar${persistedImageUrl ? ' • Foto Terlampir' : ' • Tanpa Foto'}`;
 
-    setTimeout(() => {
-      setShowToast(false);
-    }, 6000);
+      submitPracticeResult({
+        set_id: activeSet.id,
+        category: 'shodou',
+        score: Math.round((checkedCount / 5) * 100),
+        total_questions: 5,
+        correct_answers: checkedCount,
+        time_spent_seconds: 480,
+        set_title: `Shodou 『${currentModel.name}』 (#${currentKanjiNumber})`,
+        type: 'practice_opened',
+        image_data_url: persistedImageUrl,
+        checklist_summary: summaryText,
+      });
+
+      setIsCompleted(true);
+      setShowToast(true);
+
+      confetti({
+        particleCount: 100,
+        spread: 75,
+        origin: { y: 0.6 },
+        colors: ['#111827', '#B91C1C', '#D26771', '#FAF7F2'],
+      });
+
+      setTimeout(() => {
+        setShowToast(false);
+      }, 6000);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -1066,24 +1097,23 @@ export default function ShodouLombaPage() {
               Unggah Karya
             </div>
 
-            {/* Hidden Input for Native Camera / File Picker */}
+            {/* Hidden Input for Camera or Gallery Picker */}
             <input
               type="file"
               ref={fileInputRef}
               accept="image/*"
-              capture="environment"
               className="hidden"
               onChange={handlePhotoChange}
             />
 
-            {/* Tombol Aksi Utama Kamera (Crimson) */}
+            {/* Tombol Aksi Utama Kamera / Galeri (Crimson) */}
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
               className="w-full py-2.5 bg-crimson hover:bg-[#991B1B] text-white font-bold text-xs sm:text-[13px] rounded-xl flex items-center justify-center gap-2 transition-all shadow-sm active:scale-[0.98] touch-target"
             >
               <Camera className="w-4 h-4" />
-              <span>KAMERA / AMBIL FOTO KARYA</span>
+              <span>{uploadedPhoto ? 'GANTI FOTO KARYA HANSHI' : 'PILIH / AMBIL FOTO KARYA'}</span>
             </button>
 
             {/* Kotak Penghitung Lembar Selesai Hari Ini */}
@@ -1118,18 +1148,22 @@ export default function ShodouLombaPage() {
             <button
               type="button"
               onClick={handleCompleteSession}
-              disabled={isCompleted}
+              disabled={isSubmitting}
               className={`w-full py-3 rounded-xl font-bold text-xs sm:text-[13px] flex items-center justify-center gap-2 transition-all shadow-md touch-target ${
                 isCompleted
-                  ? 'bg-emerald-600 text-white cursor-default'
-                  : 'bg-[#991B1B] hover:bg-[#7F1D1D] text-white active:scale-[0.98]'
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  : 'bg-[#991B1B] hover:bg-[#7F1D1D] text-white active:scale-[0.98] disabled:opacity-60'
               }`}
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>
-                {isCompleted
-                  ? 'SESI SHODOU BERHASIL TERSIMPAN'
-                  : 'SELESAIKAN SESI LATIHAN MANDIRI'}
+                {isSubmitting
+                  ? 'MENGUNGGAH FOTO KARYA KE SENSEI...'
+                  : isCompleted
+                    ? 'TERKIRIM KE SENSEI! (KLIK UNTUK KIRIM ULANG)'
+                    : uploadedPhoto
+                      ? 'KIRIM FOTO KARYA KE SENSEI'
+                      : 'SELESAIKAN & KIRIM KE SENSEI'}
               </span>
             </button>
           </div>

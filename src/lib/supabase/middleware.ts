@@ -5,10 +5,10 @@ function applySecurityHeaders(response: NextResponse): NextResponse {
   response.headers.set('X-Frame-Options', 'DENY');
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  // Allow microphone=(self) for Rodoku, Seiyu & Mimic Party recording; block camera & geolocation
+  // Allow microphone=(self) & camera=(self) for Rodoku, Seiyu, Mimic & Shodou photo upload
   response.headers.set(
     'Permissions-Policy',
-    'camera=(), geolocation=(), microphone=(self), payment=()'
+    'camera=(self), geolocation=(), microphone=(self), payment=()'
   );
   return response;
 }

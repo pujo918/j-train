@@ -1,6 +1,7 @@
 'use client';
 
 import { createClient, isSupabaseConfigured } from './client';
+import { resolveSubmissionMediaUrls } from './media';
 import type {
   Profile,
   PracticeSet,
@@ -60,7 +61,8 @@ export async function fetchAllFromSupabase(): Promise<HydratedSupabaseData | nul
   const practiceSets = (setsRes.data as PracticeSet[] | null) || [];
   const questions = (questionsRes.data as Question[] | null) || [];
   const results = (resultsRes.data as PracticeResult[] | null) || [];
-  const submissions = (submissionsRes.data as StudentSubmission[] | null) || [];
+  const rawSubmissions = (submissionsRes.data as StudentSubmission[] | null) || [];
+  const submissions = await resolveSubmissionMediaUrls(rawSubmissions);
   const notifications = (notificationsRes.data as SenseiResponseNotification[] | null) || [];
   const activityFeed: ActivityFeedItem[] = ((activityRes.data as Record<string, unknown>[] | null) || []).map(
     (a) => ({

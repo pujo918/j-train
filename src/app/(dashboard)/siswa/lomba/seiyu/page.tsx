@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useAppStore } from '@/lib/data/store';
+import { uploadSubmissionMedia } from '@/lib/supabase/media';
 import { SEIYU_SCENES, SeiyuDialogueLine } from '@/lib/data/seiyuModuleData';
 
 function formatTimer(totalSeconds: number): string {
@@ -108,8 +109,10 @@ export default function SeiyuLombaPage() {
   const timerIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const recordedBlobRef = useRef<Blob | null>(null);
   const studentAudioElementRef = useRef<HTMLAudioElement | null>(null);
   const senseiAudioElementRef = useRef<HTMLAudioElement | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const activeLine = currentScene.dialogues.find((d) => d.id === activeLineId) || currentScene.dialogues[0];
 
@@ -266,7 +269,9 @@ export default function SeiyuLombaPage() {
         };
 
         mediaRecorder.onstop = () => {
-          const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+          const mimeType = mediaRecorder.mimeType || 'audio/webm';
+          const blob = new Blob(audioChunksRef.current, { type: mimeType });
+          recordedBlobRef.current = blob;
           if (recordedAudioUrl) URL.revokeObjectURL(recordedAudioUrl);
           const url = URL.createObjectURL(blob);
           setRecordedAudioUrl(url);
@@ -295,6 +300,7 @@ export default function SeiyuLombaPage() {
       // Fallback synthetic take generation
       const duration = Math.max(2, recordingSeconds);
       const synthBlob = createSyntheticWav(duration);
+      recordedBlobRef.current = synthBlob;
       if (recordedAudioUrl) URL.revokeObjectURL(recordedAudioUrl);
       const url = URL.createObjectURL(synthBlob);
       setRecordedAudioUrl(url);
@@ -347,6 +353,7 @@ export default function SeiyuLombaPage() {
   // Reset take
   const handleResetTake = () => {
     if (recordedAudioUrl) URL.revokeObjectURL(recordedAudioUrl);
+    recordedBlobRef.current = null;
     setRecordedAudioUrl(null);
     setRecordingSeconds(0);
     setIsSavedTake(false);
@@ -361,28 +368,58 @@ export default function SeiyuLombaPage() {
     setCompletedLines((prev) => ({ ...prev, [activeLine.id]: true }));
   };
 
-  // Complete self practice session
-  const handleCompleteSelfPractice = () => {
-    // Record to store
-    submitPracticeResult({
-      set_id: currentScene.id,
-      category: 'seiyu',
-      score: null, // Voice practice evaluated holistically
-      total_questions: currentScene.dialogues.length,
-      correct_answers: Object.keys(completedLines).length || 1,
-      time_spent_seconds: recordingSeconds > 0 ? recordingSeconds : 120,
-      set_title: currentScene.title,
-      type: 'voice_practiced',
-    });
+  // Complete self practice session (Upload real voice recording to Supabase Storage -> Sensei Inbox)
+  const handleCompleteSelfPractice = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
 
-    confetti({
-      particleCount: 90,
-      spread: 70,
-      origin: { y: 0.6 },
-      colors: ['#B91C1C', '#FAF7F2', '#111827', '#FEE2E2', '#F59E0B'],
-    });
+    try {
+      let persistedAudioUrl: string | undefined = undefined;
+      if (recordedBlobRef.current) {
+        const blob = recordedBlobRef.current;
+        const mime = blob.type || 'audio/webm';
+        const ext = mime.includes('wav')
+          ? 'wav'
+          : mime.includes('mp4')
+            ? 'm4a'
+            : mime.includes('ogg')
+              ? 'ogg'
+              : 'webm';
+        const uploaded = await uploadSubmissionMedia({
+          blob,
+          category: 'seiyu',
+          ext,
+          contentType: mime.split(';')[0],
+        });
+        persistedAudioUrl = uploaded.persistedUrl;
+      }
 
-    setShowCompletionModal(true);
+      submitPracticeResult({
+        set_id: currentScene.id,
+        category: 'seiyu',
+        score: null,
+        total_questions: currentScene.dialogues.length,
+        correct_answers: Object.keys(completedLines).length || 1,
+        time_spent_seconds: recordingSeconds > 0 ? recordingSeconds : 10,
+        set_title: `${currentScene.title} (${activeLine.characterName})`,
+        type: 'voice_practiced',
+        audio_data_url: persistedAudioUrl,
+        checklist_summary: persistedAudioUrl
+          ? `Rekaman suara Take #${takeCount} (${recordingSeconds || 10} detik)`
+          : 'Latihan dialog tanpa rekaman audio',
+      });
+
+      confetti({
+        particleCount: 90,
+        spread: 70,
+        origin: { y: 0.6 },
+        colors: ['#B91C1C', '#FAF7F2', '#111827', '#FEE2E2', '#F59E0B'],
+      });
+
+      setShowCompletionModal(true);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   // Waveform bar generator

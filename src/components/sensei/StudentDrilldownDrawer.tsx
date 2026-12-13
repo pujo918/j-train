@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { 
   X, 
@@ -26,7 +26,13 @@ interface StudentDrilldownDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onSaveNotes?: (studentId: string, notes: string) => void;
-  onOpenLightbox?: (sheetData: { kanji: string; studentName: string }) => void;
+  onOpenLightbox?: (sheetData: {
+    kanji: string;
+    studentName: string;
+    imageUrl?: string;
+    title?: string;
+    checklistSummary?: string;
+  }) => void;
 }
 
 export const StudentDrilldownDrawer: React.FC<StudentDrilldownDrawerProps> = ({
@@ -40,15 +46,25 @@ export const StudentDrilldownDrawer: React.FC<StudentDrilldownDrawerProps> = ({
   const [activeNotes, setActiveNotes] = useState('');
   const [isSaved, setIsSaved] = useState(false);
   const [playingRecId, setPlayingRecId] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     setMounted(true);
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+    };
   }, []);
 
   useEffect(() => {
     if (student) {
       setActiveNotes(student.notes || '');
       setIsSaved(false);
+      if (audioRef.current) {
+        audioRef.current.pause();
+      }
       setPlayingRecId(null);
     }
   }, [student]);
@@ -63,12 +79,23 @@ export const StudentDrilldownDrawer: React.FC<StudentDrilldownDrawerProps> = ({
     setTimeout(() => setIsSaved(false), 2200);
   };
 
-  const togglePlayRecording = (recId: string) => {
+  const togglePlayRecording = (recId: string, audioUrl?: string) => {
     if (playingRecId === recId) {
+      audioRef.current?.pause();
       setPlayingRecId(null);
-    } else {
-      setPlayingRecId(recId);
+      return;
     }
+    if (!audioUrl) return;
+    if (audioRef.current) {
+      audioRef.current.pause();
+    }
+    const el = new Audio(audioUrl);
+    audioRef.current = el;
+    el.onended = () => setPlayingRecId(null);
+    el.onerror = () => setPlayingRecId(null);
+    el.play()
+      .then(() => setPlayingRecId(recId))
+      .catch(() => setPlayingRecId(null));
   };
 
   const initialScore = student.prePostScores[0]?.score || 0;
@@ -214,18 +241,43 @@ export const StudentDrilldownDrawer: React.FC<StudentDrilldownDrawerProps> = ({
 
               <div className="flex items-center gap-4 bg-[#FAF7F2] p-3 rounded-xl border border-sumi-border">
                 <div className="w-20 h-24 flex-shrink-0">
-                  <HanshiPreview
-                    kanji={student.calligraphySheets.kanji}
-                    className="w-full h-full"
-                    onClick={() => {
-                      if (onOpenLightbox && student.calligraphySheets) {
-                        onOpenLightbox({
-                          kanji: student.calligraphySheets.kanji,
-                          studentName: student.name,
-                        });
-                      }
-                    }}
-                  />
+                  {student.calligraphySheets.imageUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onOpenLightbox && student.calligraphySheets) {
+                          onOpenLightbox({
+                            kanji: student.calligraphySheets.kanji,
+                            studentName: student.name,
+                            imageUrl: student.calligraphySheets.imageUrl,
+                            checklistSummary: student.calligraphySheets.checklistScore,
+                          });
+                        }
+                      }}
+                      className="w-full h-full rounded-xl overflow-hidden border border-sumi-border bg-white shadow-xs"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={student.calligraphySheets.imageUrl}
+                        alt={`Shodou ${student.calligraphySheets.kanji}`}
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ) : (
+                    <HanshiPreview
+                      kanji={student.calligraphySheets.kanji}
+                      className="w-full h-full"
+                      onClick={() => {
+                        if (onOpenLightbox && student.calligraphySheets) {
+                          onOpenLightbox({
+                            kanji: student.calligraphySheets.kanji,
+                            studentName: student.name,
+                            checklistSummary: student.calligraphySheets.checklistScore,
+                          });
+                        }
+                      }}
+                    />
+                  )}
                 </div>
 
                 <div className="flex-1 text-xs space-y-1">
@@ -245,6 +297,8 @@ export const StudentDrilldownDrawer: React.FC<StudentDrilldownDrawerProps> = ({
                         onOpenLightbox({
                           kanji: student.calligraphySheets.kanji,
                           studentName: student.name,
+                          imageUrl: student.calligraphySheets.imageUrl,
+                          checklistSummary: student.calligraphySheets.checklistScore,
                         });
                       }
                     }}
@@ -278,9 +332,10 @@ export const StudentDrilldownDrawer: React.FC<StudentDrilldownDrawerProps> = ({
                       <div className="flex items-center gap-2.5 truncate">
                         <button
                           type="button"
-                          onClick={() => togglePlayRecording(rec.id)}
-                          className="w-8 h-8 rounded-xl bg-crimson text-white flex items-center justify-center shadow-xs hover:bg-crimson-dark transition-colors flex-shrink-0"
-                          title={isPlaying ? "Jeda" : "Putar Rekaman"}
+                          onClick={() => togglePlayRecording(rec.id, rec.audioUrl)}
+                          disabled={!rec.audioUrl}
+                          className="w-8 h-8 rounded-xl bg-crimson text-white flex items-center justify-center shadow-xs hover:bg-crimson-dark disabled:opacity-40 transition-colors flex-shrink-0"
+                          title={!rec.audioUrl ? 'File audio belum dilampirkan' : isPlaying ? 'Jeda' : 'Putar Rekaman'}
                         >
                           {isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
                         </button>

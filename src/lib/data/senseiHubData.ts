@@ -28,6 +28,7 @@ export interface StudentHubProfile {
     category: string;
     duration: string;
     timestamp: string;
+    audioUrl?: string;
   }[];
   calligraphySheets?: {
     kanji: string;
@@ -35,6 +36,7 @@ export interface StudentHubProfile {
     count: number;
     checklistScore: string;
     submittedAt: string;
+    imageUrl?: string;
   };
   notes: string;
 }
@@ -53,6 +55,8 @@ export interface PendingReviewItem {
   waveformSeed?: number[];
   checklistSummary?: string;
   sheetCount?: number;
+  imageUrl?: string;
+  audioUrl?: string;
   submittedAt: string;
   timeAgo: string;
   status: 'pending' | 'verified' | 'revision';

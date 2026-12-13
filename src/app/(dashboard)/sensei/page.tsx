@@ -139,6 +139,7 @@ function SenseiWorkspaceInner() {
               title: s.title,
               category: s.category_label,
               duration: s.duration || '00:10',
+              audioUrl: s.audio_data_url,
               timestamp: new Date(s.submitted_at).toLocaleDateString('id-ID', {
                 day: 'numeric',
                 month: 'short',
@@ -146,6 +147,25 @@ function SenseiWorkspaceInner() {
                 minute: '2-digit',
               }),
             })),
+          calligraphySheets: (() => {
+            const shodouSubs = studentSubs.filter((s) => s.type === 'photo');
+            if (shodouSubs.length === 0) return undefined;
+            const latest = shodouSubs[0];
+            const kanjiMatch = latest.title.match(/『([^』]+)』/);
+            return {
+              kanji: kanjiMatch ? kanjiMatch[1] : '道',
+              style: 'Kaisho',
+              count: shodouSubs.length,
+              checklistScore: latest.checklist_summary || 'Karya dikirim siswa',
+              submittedAt: new Date(latest.submitted_at).toLocaleDateString('id-ID', {
+                day: 'numeric',
+                month: 'short',
+                hour: '2-digit',
+                minute: '2-digit',
+              }),
+              imageUrl: latest.image_data_url,
+            };
+          })(),
           notes: studentNotes[student.id] || '',
         };
       });
@@ -166,6 +186,8 @@ function SenseiWorkspaceInner() {
       waveformSeed: [35, 60, 45, 80, 65, 90, 55, 70, 40, 85, 60, 50, 75, 45, 65, 40],
       checklistSummary: s.checklist_summary || 'Karya dikirim siswa secara langsung',
       sheetCount: 1,
+      imageUrl: s.image_data_url,
+      audioUrl: s.audio_data_url,
       submittedAt: s.submitted_at,
       timeAgo: new Date(s.submitted_at).toLocaleTimeString('id-ID', {
         hour: '2-digit',
@@ -200,11 +222,11 @@ function SenseiWorkspaceInner() {
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
   const [attentionFilterActive, setAttentionFilterActive] = useState<boolean>(false);
 
-  // Sensei Inbox Tabs & Audio Playback State
+  // Sensei Inbox Tabs & Real Audio Playback State
   const [activeInboxTab, setActiveInboxTab] = useState<'pending' | 'feed'>('pending');
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
   const [audioProgress, setAudioProgress] = useState<number>(0);
-  const audioIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const audioElementRef = useRef<HTMLAudioElement | null>(null);
 
   // Inline Feedback Comment Expansion
   const [activeFeedbackInputId, setActiveFeedbackInputId] = useState<string | null>(null);
@@ -220,38 +242,69 @@ function SenseiWorkspaceInner() {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [lightboxData, setLightboxData] = useState<{
     isOpen: boolean;
+    submissionId?: string;
     kanji: string;
     studentName: string;
+    title?: string;
+    imageUrl?: string;
+    checklistSummary?: string;
   } | null>(null);
 
   // ---------------------------------------------------------------------------
-  // 2. AUDIO PLAYBACK SIMULATION
+  // 2. REAL HTML5 AUDIO PLAYBACK FOR SEIYU & RODOKU SUBMISSIONS
   // ---------------------------------------------------------------------------
-  const togglePlayAudio = (itemId: string) => {
+  const togglePlayAudio = (itemId: string, audioUrl?: string) => {
     if (playingAudioId === itemId) {
-      if (audioIntervalRef.current) clearInterval(audioIntervalRef.current);
+      if (audioElementRef.current) {
+        audioElementRef.current.pause();
+      }
       setPlayingAudioId(null);
-    } else {
-      if (audioIntervalRef.current) clearInterval(audioIntervalRef.current);
-      setPlayingAudioId(itemId);
-      setAudioProgress(0);
-
-      audioIntervalRef.current = setInterval(() => {
-        setAudioProgress((prev) => {
-          if (prev >= 15) {
-            if (audioIntervalRef.current) clearInterval(audioIntervalRef.current);
-            setPlayingAudioId(null);
-            return 0;
-          }
-          return prev + 1;
-        });
-      }, 1000);
+      return;
     }
+
+    if (!audioUrl) {
+      setFeedbackSentToast('Siswa belum melampirkan rekaman suara pada sesi ini.');
+      setTimeout(() => setFeedbackSentToast(null), 3000);
+      return;
+    }
+
+    if (audioElementRef.current) {
+      audioElementRef.current.pause();
+    }
+
+    const audio = new Audio(audioUrl);
+    audioElementRef.current = audio;
+    setAudioProgress(0);
+
+    audio.ontimeupdate = () => {
+      setAudioProgress(Math.floor(audio.currentTime));
+    };
+    audio.onended = () => {
+      setPlayingAudioId(null);
+      setAudioProgress(0);
+    };
+    audio.onerror = () => {
+      setPlayingAudioId(null);
+      setFeedbackSentToast('Gagal memutar rekaman suara. Coba muat ulang halaman.');
+      setTimeout(() => setFeedbackSentToast(null), 3500);
+    };
+
+    audio
+      .play()
+      .then(() => {
+        setPlayingAudioId(itemId);
+      })
+      .catch(() => {
+        setPlayingAudioId(null);
+      });
   };
 
   useEffect(() => {
     return () => {
-      if (audioIntervalRef.current) clearInterval(audioIntervalRef.current);
+      if (audioElementRef.current) {
+        audioElementRef.current.pause();
+        audioElementRef.current = null;
+      }
     };
   }, []);
 
@@ -716,11 +769,12 @@ function SenseiWorkspaceInner() {
                               );
                             })}
                           </div>
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-2">
                             <button
                               type="button"
-                              onClick={() => togglePlayAudio(item.id)}
-                              className={`py-1.5 px-3 rounded-full font-semibold text-[11px] flex items-center gap-1.5 transition-all ${
+                              onClick={() => togglePlayAudio(item.id, item.audioUrl)}
+                              disabled={!item.audioUrl}
+                              className={`py-1.5 px-3 rounded-full font-semibold text-[11px] flex items-center gap-1.5 transition-all disabled:opacity-45 ${
                                 isPlaying
                                   ? 'bg-sumi text-white'
                                   : 'bg-crimson hover:bg-crimson-dark text-white'
@@ -734,53 +788,91 @@ function SenseiWorkspaceInner() {
                               ) : (
                                 <>
                                   <Play className="w-3 h-3 fill-current" />
-                                  <span>Putar ({item.duration})</span>
+                                  <span>{item.audioUrl ? `Putar (${item.duration})` : 'Tanpa Rekaman'}</span>
                                 </>
                               )}
                             </button>
-                            <span className="text-[10px] text-sumi-muted">WAV 48kHz</span>
+                            <span className={`text-[10px] font-semibold ${item.audioUrl ? 'text-emerald-700' : 'text-sumi-muted'}`}>
+                              {item.audioUrl ? 'Rekaman Siswa' : 'Audio Kosong'}
+                            </span>
                           </div>
                         </div>
                       )}
 
-                      {item.type === 'photo' && (
-                        <div className="bg-white p-3 rounded-xl border border-sumi-border/70 flex items-center gap-3">
-                          <div className="w-12 h-14 flex-shrink-0">
-                            <HanshiPreview
-                              kanji="道"
-                              className="w-full h-full"
-                              onClick={() =>
-                                setLightboxData({
-                                  isOpen: true,
-                                  kanji: '道',
-                                  studentName: item.studentName,
-                                })
-                              }
-                            />
-                          </div>
-                          <div className="flex-1 min-w-0 space-y-1">
-                            <div className="font-semibold text-xs text-sumi truncate">
-                              Karya Hanshi Mandiri
+                      {item.type === 'photo' && (() => {
+                        const kanjiMatch = item.title.match(/『([^』]+)』/);
+                        const extractedKanji = kanjiMatch ? kanjiMatch[1] : '道';
+                        return (
+                          <div className="bg-white p-3 rounded-xl border border-sumi-border/70 flex items-center gap-3">
+                            <div className="w-16 h-16 flex-shrink-0">
+                              {item.imageUrl ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setLightboxData({
+                                      isOpen: true,
+                                      submissionId: item.id,
+                                      kanji: extractedKanji,
+                                      studentName: item.studentName,
+                                      title: item.title,
+                                      imageUrl: item.imageUrl,
+                                      checklistSummary: item.checklistSummary,
+                                    })
+                                  }
+                                  className="w-full h-full rounded-xl overflow-hidden border border-sumi-border bg-[#FAF7F2] hover:opacity-90 transition-opacity"
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={item.imageUrl}
+                                    alt={item.title}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </button>
+                              ) : (
+                                <HanshiPreview
+                                  kanji={extractedKanji}
+                                  className="w-full h-full"
+                                  onClick={() =>
+                                    setLightboxData({
+                                      isOpen: true,
+                                      submissionId: item.id,
+                                      kanji: extractedKanji,
+                                      studentName: item.studentName,
+                                      title: item.title,
+                                      checklistSummary: item.checklistSummary,
+                                    })
+                                  }
+                                />
+                              )}
                             </div>
-                            <div className="text-[11px] text-emerald-700 font-medium truncate">
-                              {item.checklistSummary}
+                            <div className="flex-1 min-w-0 space-y-1">
+                              <div className="font-semibold text-xs text-sumi truncate">
+                                {item.imageUrl ? 'Foto Karya Hanshi Terlampir' : 'Karya Hanshi Mandiri'}
+                              </div>
+                              <div className="text-[11px] text-emerald-700 font-medium truncate">
+                                {item.checklistSummary}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLightboxData({
+                                    isOpen: true,
+                                    submissionId: item.id,
+                                    kanji: extractedKanji,
+                                    studentName: item.studentName,
+                                    title: item.title,
+                                    imageUrl: item.imageUrl,
+                                    checklistSummary: item.checklistSummary,
+                                  })
+                                }
+                                className="text-[11px] text-crimson font-semibold hover:underline"
+                              >
+                                {item.imageUrl ? 'Lihat Foto Karya →' : 'Buka Detail →'}
+                              </button>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setLightboxData({
-                                  isOpen: true,
-                                  kanji: '道',
-                                  studentName: item.studentName,
-                                })
-                              }
-                              className="text-[11px] text-crimson font-semibold hover:underline"
-                            >
-                              Buka Lightbox →
-                            </button>
                           </div>
-                        </div>
-                      )}
+                        );
+                      })()}
                     </div>
 
                     {/* Action Bar */}
@@ -1114,6 +1206,9 @@ function SenseiWorkspaceInner() {
             isOpen: true,
             kanji: data.kanji,
             studentName: data.studentName,
+            imageUrl: data.imageUrl,
+            title: data.title,
+            checklistSummary: data.checklistSummary,
           })
         }
       />
@@ -1122,11 +1217,23 @@ function SenseiWorkspaceInner() {
         isOpen={lightboxData?.isOpen || false}
         onClose={() => setLightboxData(null)}
         kanji={lightboxData?.kanji || '道'}
-        studentName={lightboxData?.studentName || 'Dewi Lestari'}
+        studentName={lightboxData?.studentName || 'Siswa'}
+        title={lightboxData?.title}
+        imageUrl={lightboxData?.imageUrl}
+        checklistSummary={lightboxData?.checklistSummary}
         onVerify={() => {
-          handleVerifySubmission('rev-2', 'Lembar kaligrafi hanshi disetujui');
+          if (lightboxData?.submissionId) {
+            handleVerifySubmission(
+              lightboxData.submissionId,
+              'Foto karya kaligrafi Hanshi sudah diperiksa dan disetujui Sensei.'
+            );
+          }
         }}
-        isVerified={pendingReviews.find((r) => r.id === 'rev-2')?.status === 'verified'}
+        isVerified={
+          lightboxData?.submissionId
+            ? pendingReviews.find((r) => r.id === lightboxData.submissionId)?.status === 'verified'
+            : false
+        }
       />
     </div>
   );

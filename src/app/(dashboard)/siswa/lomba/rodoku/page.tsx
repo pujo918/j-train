@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useAppStore } from '@/lib/data/store';
+import { uploadSubmissionMedia } from '@/lib/supabase/media';
 import { RODOKU_STORIES, RodokuTextItem, formatRodokuHtml } from '@/lib/data/rodokuModuleData';
 
 function formatTimer(totalSeconds: number): string {
@@ -114,8 +115,10 @@ export default function RodokuLombaPage() {
   const timerIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const recordedBlobRef = useRef<Blob | null>(null);
   const studentAudioElementRef = useRef<HTMLAudioElement | null>(null);
   const senseiAudioElementRef = useRef<HTMLAudioElement | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Switch story handler
   const handleSelectStory = (storyId: string) => {
@@ -234,7 +237,9 @@ export default function RodokuLombaPage() {
         };
 
         mediaRecorder.onstop = () => {
-          const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+          const mimeType = mediaRecorder.mimeType || 'audio/webm';
+          const blob = new Blob(audioChunksRef.current, { type: mimeType });
+          recordedBlobRef.current = blob;
           if (recordedAudioUrl) URL.revokeObjectURL(recordedAudioUrl);
           const url = URL.createObjectURL(blob);
           setRecordedAudioUrl(url);
@@ -263,6 +268,7 @@ export default function RodokuLombaPage() {
       // Fallback synthetic take generation
       const duration = Math.max(3, recordingSeconds);
       const synthBlob = createSyntheticWav(duration);
+      recordedBlobRef.current = synthBlob;
       if (recordedAudioUrl) URL.revokeObjectURL(recordedAudioUrl);
       const url = URL.createObjectURL(synthBlob);
       setRecordedAudioUrl(url);
@@ -308,6 +314,7 @@ export default function RodokuLombaPage() {
   // Reset take
   const handleResetTake = () => {
     if (recordedAudioUrl) URL.revokeObjectURL(recordedAudioUrl);
+    recordedBlobRef.current = null;
     setRecordedAudioUrl(null);
     setRecordingSeconds(0);
     setIsSavedTake(false);
@@ -321,27 +328,64 @@ export default function RodokuLombaPage() {
     setIsSavedTake(true);
   };
 
-  // Complete self practice session
-  const handleCompleteSelfPractice = () => {
-    submitPracticeResult({
-      set_id: activeStory.id,
-      category: 'rodoku',
-      score: null, // Reading aloud evaluated holistically
-      total_questions: 1,
-      correct_answers: 1,
-      time_spent_seconds: recordingSeconds > 0 ? recordingSeconds : 150,
-      set_title: `${activeStory.titleKanji} (${activeStory.title})`,
-      type: 'voice_practiced',
-    });
+  // Complete self practice session (Upload real voice recording to Supabase Storage -> Sensei Inbox)
+  const handleCompleteSelfPractice = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
 
-    confetti({
-      particleCount: 85,
-      spread: 70,
-      origin: { y: 0.6 },
-      colors: ['#B91C1C', '#FAF7F2', '#111827', '#FEE2E2', '#D97706'],
-    });
+    try {
+      let persistedAudioUrl: string | undefined = undefined;
+      if (recordedBlobRef.current) {
+        const blob = recordedBlobRef.current;
+        const mime = blob.type || 'audio/webm';
+        const ext = mime.includes('wav')
+          ? 'wav'
+          : mime.includes('mp4')
+            ? 'm4a'
+            : mime.includes('ogg')
+              ? 'ogg'
+              : 'webm';
+        const uploaded = await uploadSubmissionMedia({
+          blob,
+          category: 'rodoku',
+          ext,
+          contentType: mime.split(';')[0],
+        });
+        persistedAudioUrl = uploaded.persistedUrl;
+      }
 
-    setShowCompletionModal(true);
+      const checkedRubric = [
+        rubricChecks.articulation ? 'Artikulasi' : null,
+        rubricChecks.pauses ? 'Jeda (Ma)' : null,
+        rubricChecks.intonation ? 'Intonasi' : null,
+      ].filter(Boolean);
+
+      submitPracticeResult({
+        set_id: activeStory.id,
+        category: 'rodoku',
+        score: null,
+        total_questions: 1,
+        correct_answers: 1,
+        time_spent_seconds: recordingSeconds > 0 ? recordingSeconds : 15,
+        set_title: `${activeStory.titleKanji} (${activeStory.title})`,
+        type: 'voice_practiced',
+        audio_data_url: persistedAudioUrl,
+        checklist_summary: persistedAudioUrl
+          ? `Rekaman Rodoku Take #${takeCount} (${recordingSeconds || 15} dtk)${checkedRubric.length ? ' • ' + checkedRubric.join(', ') : ''}`
+          : 'Latihan membaca tanpa rekaman audio',
+      });
+
+      confetti({
+        particleCount: 85,
+        spread: 70,
+        origin: { y: 0.6 },
+        colors: ['#B91C1C', '#FAF7F2', '#111827', '#FEE2E2', '#D97706'],
+      });
+
+      setShowCompletionModal(true);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   // Waveform bars
